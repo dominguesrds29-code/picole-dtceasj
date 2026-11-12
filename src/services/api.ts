@@ -175,6 +175,27 @@ class ApiClient {
     }
   }
 
+  async deleteUser(userId: number): Promise<void> {
+    const hasServer = await this.detectApi();
+    if (hasServer) {
+      try {
+        const res = await fetch(`/api/users?id=${userId}`, {
+          method: 'DELETE',
+        });
+        if (res.ok) return;
+      } catch (e) {
+        console.warn('API /api/users DELETE failed, using local fallback', e);
+      }
+    }
+
+    const users = this.getLocalUsers();
+    const user = users.find((u) => u.id === userId);
+    if (user) {
+      user.active = false;
+      this.saveLocalUsers(users);
+    }
+  }
+
   async registerConsumption(data: {
     user_id: number;
     quantity: number;

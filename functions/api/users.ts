@@ -76,3 +76,22 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     return Response.json({ error: err.message }, { status: 500 });
   }
 };
+
+export const onRequestDelete: PagesFunction<Env> = async (context) => {
+  try {
+    const url = new URL(context.request.url);
+    const id = url.searchParams.get('id');
+    if (!id) {
+      return Response.json({ error: 'id é obrigatório' }, { status: 400 });
+    }
+
+    // Inativa o usuário para preservar auditoria e histórico de pagamentos passados
+    await context.env.DB.prepare(
+      'UPDATE users SET active = 0 WHERE id = ?'
+    ).bind(id).run();
+
+    return Response.json({ success: true });
+  } catch (err: any) {
+    return Response.json({ error: err.message }, { status: 500 });
+  }
+};

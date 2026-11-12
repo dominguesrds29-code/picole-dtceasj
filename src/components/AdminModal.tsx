@@ -15,6 +15,7 @@ import {
   Save,
   Check,
   KeyRound,
+  Trash2,
 } from 'lucide-react';
 
 interface AdminModalProps {
@@ -110,10 +111,22 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
 
     const text = encodeURIComponent(
-      `Olá ${userSummary.user.name}! Tudo bem?\n\nPassando para o fechamento dos *picolés da firma* 🍦:\nVocê consumiu *${userSummary.pending_quantity} picolé(s)*, totalizando *${formatCurrency(userSummary.pending_total)}*.\n\nSegue a chave Pix para acertar:\n🔑 *${settings.pix_key}*\n(${settings.pix_name})\n\nMuito obrigado!`
+      `Olá ${userSummary.user.name}! Tudo bem?\n\nPassando para o fechamento do *Picolé da Hora* 🍦:\nVocê consumiu *${userSummary.pending_quantity} picolé(s)*, totalizando *${formatCurrency(userSummary.pending_total)}*.\n\nSegue a chave Pix para acertar:\n🔑 *${settings.pix_key}*\n(${settings.pix_name})\n\nMuito obrigado!`
     );
 
     window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+  };
+
+  const handleDeleteUser = async (userSummary: UserSummary) => {
+    let warning = `Deseja realmente remover o colaborador ${userSummary.user.name} da lista de picolés?`;
+    if (userSummary.pending_total > 0) {
+      warning = `⚠️ ATENÇÃO: ${userSummary.user.name} ainda possui ${formatCurrency(userSummary.pending_total)} em picolés pendentes!\n\nDeseja realmente excluir este colaborador da lista da unidade?`;
+    }
+    if (!window.confirm(warning)) return;
+
+    await api.deleteUser(userSummary.user.id);
+    await loadAdminData();
+    onRefreshData();
   };
 
   const handleResetPin = async (userSummary: UserSummary) => {
@@ -327,6 +340,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                             title={`Redefinir PIN de ${item.user.name}`}
                           >
                             <KeyRound className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteUser(item)}
+                            className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold transition-all shadow-xs cursor-pointer"
+                            title={`Excluir ${item.user.name} da unidade`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                           {item.pending_total > 0 && (
                             <>

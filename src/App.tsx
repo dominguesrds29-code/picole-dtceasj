@@ -17,6 +17,9 @@ import {
   History,
   CheckCircle2,
   AlertTriangle,
+  Download,
+  Smartphone,
+  X,
 } from 'lucide-react';
 
 export function App() {
@@ -36,6 +39,30 @@ export function App() {
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [userConsumptions, setUserConsumptions] = useState<Consumption[]>([]);
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
+
+  useEffect(() => {
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const choiceResult = await deferredPrompt.userChoice;
+      if (choiceResult.outcome === 'accepted') {
+        setDeferredPrompt(null);
+      }
+    } else {
+      setShowInstallGuide(true);
+    }
+  };
 
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -232,7 +259,7 @@ export function App() {
           </div>
           <div>
             <h1 className="text-lg font-black text-slate-800 tracking-tight leading-none">
-              Picolé da Firma
+              Picolé da Hora
             </h1>
             <span className="text-[11px] font-semibold text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full inline-block mt-0.5 border border-cyan-100">
               {formatCurrency(settings.item_price)} a unidade
@@ -240,13 +267,24 @@ export function App() {
           </div>
         </div>
 
-        <button
-          onClick={() => setIsAdminModalOpen(true)}
-          className="p-2.5 rounded-xl bg-white text-slate-500 hover:text-slate-800 shadow-xs border border-slate-200/80 hover:bg-slate-50 transition-colors cursor-pointer"
-          title="Área do Responsável"
-        >
-          <Lock className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleInstallClick}
+            className="p-2.5 rounded-xl bg-white text-cyan-600 hover:text-cyan-800 shadow-xs border border-slate-200/80 hover:bg-cyan-50 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold"
+            title="Instalar no celular (adicionar à tela inicial)"
+          >
+            <Download className="w-4 h-4" />
+            <span className="hidden sm:inline">Instalar</span>
+          </button>
+
+          <button
+            onClick={() => setIsAdminModalOpen(true)}
+            className="p-2.5 rounded-xl bg-white text-slate-500 hover:text-slate-800 shadow-xs border border-slate-200/80 hover:bg-slate-50 transition-colors cursor-pointer"
+            title="Área do Responsável"
+          >
+            <Lock className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
       {/* ÁREA PRINCIPAL */}
@@ -389,9 +427,45 @@ export function App() {
       </main>
 
       {/* RODAPÉ */}
-      <footer className="text-center py-3 text-[11px] text-slate-400">
-        Pronto para hospedar no Cloudflare Pages 🚀
+      <footer className="text-center py-2">
       </footer>
+
+      {/* GUIA DE INSTALAÇÃO NO CELULAR */}
+      {showInstallGuide && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl relative text-left">
+            <button
+              onClick={() => setShowInstallGuide(false)}
+              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-700 rounded-full hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="w-12 h-12 bg-cyan-100 text-cyan-600 rounded-2xl flex items-center justify-center mb-3">
+              <Smartphone className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-bold text-slate-800">Instalar no celular</h3>
+            <p className="text-xs text-slate-500 mt-1 mb-4">
+              Tenha o <strong>Picolé da Hora</strong> na sua tela inicial como um app sem precisar digitar o link!
+            </p>
+            <div className="space-y-3 text-xs text-slate-700 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+              <div>
+                <strong className="text-slate-900 block mb-0.5">🍏 No iPhone (Safari):</strong>
+                Toque no botão de <strong>Compartilhar</strong> (quadrado com seta para cima) e escolha <strong>"Adicionar à Tela de Início"</strong>.
+              </div>
+              <div className="border-t border-slate-200/60 pt-2.5">
+                <strong className="text-slate-900 block mb-0.5">🤖 No Android (Chrome):</strong>
+                Toque nos <strong>3 pontinhos</strong> do navegador e escolha <strong>"Instalar aplicativo"</strong> ou <strong>"Adicionar à tela inicial"</strong>.
+              </div>
+            </div>
+            <button
+              onClick={() => setShowInstallGuide(false)}
+              className="mt-4 w-full py-3 bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-sm rounded-xl cursor-pointer"
+            >
+              Entendido! 👍
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* MODAL PIX */}
       {selectedUser && (
