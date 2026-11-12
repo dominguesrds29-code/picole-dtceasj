@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { api } from './services/api';
 import { formatCurrency } from './utils/format';
@@ -7,6 +7,7 @@ import { UserSelector } from './components/UserSelector';
 import { PixModal } from './components/PixModal';
 import { MyHistoryModal } from './components/MyHistoryModal';
 import { AdminModal } from './components/AdminModal';
+import { PinModal } from './components/PinModal';
 import {
   Lock,
   Plus,
@@ -15,6 +16,7 @@ import {
   BookmarkCheck,
   History,
   CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 
 export function App() {
@@ -32,10 +34,15 @@ export function App() {
   const [isPixModalOpen, setIsPixModalOpen] = useState(false);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+  const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [userConsumptions, setUserConsumptions] = useState<Consumption[]>([]);
 
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [highlightUserSelect, setHighlightUserSelect] = useState(false);
+  const [userWarning, setUserWarning] = useState<string | null>(null);
+
+  const userSelectorRef = useRef<HTMLDivElement>(null);
 
   // Carregar dados iniciais
   const loadInitialData = async () => {
@@ -75,12 +82,34 @@ export function App() {
   const handleSelectUser = (user: User) => {
     setSelectedUser(user);
     setFeedbackMessage(null);
+    setUserWarning(null);
+    setHighlightUserSelect(false);
   };
 
-  const handleAddUser = async (name: string, phone?: string) => {
-    const newUser = await api.createUser(name, phone);
+  const handleAddUser = async (name: string, phone?: string, pin?: string) => {
+    const newUser = await api.createUser(name, phone, pin);
     setUsers((prev) => [...prev, newUser]);
     return newUser;
+  };
+
+  // Obter ou criar usuário para compra avulsa
+  const getOrCreateAvulsoUser = async (): Promise<User> => {
+    const existing = users.find(
+      (u) =>
+        u.name.toLowerCase() === 'visitante / avulso' ||
+        u.name.toLowerCase() === 'consumidor avulso' ||
+        u.name.toLowerCase() === 'visitante'
+    );
+    if (existing) return existing;
+    const created = await handleAddUser('Visitante / Avulso');
+    return created;
+  };
+
+  const handleSelectAvulso = async () => {
+    const avulso = await getOrCreateAvulsoUser();
+    setSelectedUser(avulso);
+    setHighlightUserSelect(false);
+    setUserWarning(null);
   };
 
   const triggerConfetti = () => {
@@ -93,13 +122,34 @@ export function App() {
 
   const totalPrice = Number((quantity * (settings.item_price || 2.0)).toFixed(2));
 
-  // AÇÃO 1: Anotar na conta (Fiado)
+  // AÇÃO 1: Anotar na conta (Fiado) - Pede PIN
   const handleRegisterFiado = async () => {
     if (!selectedUser) {
-      alert('Por favor, informe quem está pegando o picolé antes de continuar.');
+      setUserWarning('Por favor, selecione quem está pegando o picolé acima para anotar na conta!');
+      setHighlightUserSelect(true);
+      userSelectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => setHighlightUserSelect(false), 3500);
       return;
     }
 
+    if (
+      selectedUser.name.toLowerCase().includes('avulso') ||
+      selectedUser.name.toLowerCase().includes('visitante')
+    ) {
+      setUserWarning('Para anotar fiado, selecione seu nome cadastrado na empresa (visitante apenas no Pix).');
+      setHighlightUserSelect(true);
+      userSelectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => setHighlightUserSelect(false), 3500);
+      return;
+    }
+
+    setUserWarning(null);
+    setIsPinModalOpen(true);
+  };
+
+  const confirmRegisterFiado = async () => {
+    if (!selectedUser) return;
+    setIsPinModalOpen(false);
     setIsSubmitting(true);
     try {
       await api.registerConsumption({
@@ -122,6 +172,26 @@ export function App() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleSetPin = async (newPin: string) => {
+    if (!selectedUser) return;
+    await api.updateUser(selectedUser.id, { pin: newPin });
+    const updatedUser = { ...selectedUser, pin: newPin };
+    setSelectedUser(updatedUser);
+    setUsers((prev) => prev.map((u) => (u.id === selectedUser.id ? updatedUser : u)));
+  };
+
+  // Abrir Modal de Pix (permite avulso caso não tenha selecionado ninguém)
+  const handleOpenPix = async () => {
+    setUserWarning(null);
+    if (!selectedUser) {
+      const avulso = await getOrCreateAvulsoUser();
+      setSelectedUser(avulso);
+      setIsPixModalOpen(true);
+      return;
+    }
+    setIsPixModalOpen(true);
   };
 
   // AÇÃO 2: Confirmar pagamento Pix
@@ -172,7 +242,7 @@ export function App() {
 
         <button
           onClick={() => setIsAdminModalOpen(true)}
-          className="p-2.5 rounded-xl bg-white text-slate-500 hover:text-slate-800 shadow-xs border border-slate-200/80 hover:bg-slate-50 transition-colors"
+          className="p-2.5 rounded-xl bg-white text-slate-500 hover:text-slate-800 shadow-xs border border-slate-200/80 hover:bg-slate-50 transition-colors cursor-pointer"
           title="Área do Responsável"
         >
           <Lock className="w-4 h-4" />
@@ -182,12 +252,24 @@ export function App() {
       {/* ÁREA PRINCIPAL */}
       <main className="space-y-4 my-auto py-2">
         {/* IDENTIFICAÇÃO DO USUÁRIO */}
-        <UserSelector
-          users={users}
-          selectedUser={selectedUser}
-          onSelectUser={handleSelectUser}
-          onAddUser={handleAddUser}
-        />
+        <div ref={userSelectorRef}>
+          <UserSelector
+            users={users}
+            selectedUser={selectedUser}
+            onSelectUser={handleSelectUser}
+            onAddUser={handleAddUser}
+            onSelectAvulso={handleSelectAvulso}
+            highlightAlert={highlightUserSelect}
+          />
+        </div>
+
+        {/* ALERTA DE SELEÇÃO DE USUÁRIO */}
+        {userWarning && (
+          <div className="bg-amber-500 text-white p-3.5 rounded-2xl shadow-lg shadow-amber-500/20 flex items-center gap-2.5 animate-in slide-in-from-top duration-200">
+            <AlertTriangle className="w-5 h-5 shrink-0" />
+            <p className="text-xs sm:text-sm font-bold leading-snug">{userWarning}</p>
+          </div>
+        )}
 
         {/* FEEDBACK DE SUCESSO */}
         {feedbackMessage && (
@@ -215,7 +297,7 @@ export function App() {
             <button
               onClick={() => setQuantity((q) => Math.max(1, q - 1))}
               disabled={quantity <= 1}
-              className="w-12 h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center disabled:opacity-40 transition-all active:scale-90"
+              className="w-12 h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center disabled:opacity-40 transition-all active:scale-90 cursor-pointer"
             >
               <Minus className="w-5 h-5" />
             </button>
@@ -228,7 +310,7 @@ export function App() {
 
             <button
               onClick={() => setQuantity((q) => q + 1)}
-              className="w-12 h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-all active:scale-90"
+              className="w-12 h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-all active:scale-90 cursor-pointer"
             >
               <Plus className="w-5 h-5" />
             </button>
@@ -245,30 +327,54 @@ export function App() {
 
         {/* BOTÕES DE AÇÃO PRINCIPAL */}
         <div className="space-y-2.5 pt-1">
+          {/* AVISO DE GUIA QUANDO NENHUM USUÁRIO ESTÁ SELECIONADO */}
+          {!selectedUser && (
+            <div
+              onClick={() => {
+                setHighlightUserSelect(true);
+                userSelectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                setTimeout(() => setHighlightUserSelect(false), 3000);
+              }}
+              className="p-3 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-900 text-xs font-semibold flex items-center justify-between cursor-pointer hover:bg-amber-100/70 transition-all shadow-xs"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-base animate-bounce">👆</span>
+                <span>Selecione seu nome acima para anotar na conta</span>
+              </div>
+              <span className="text-[10px] bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full font-bold uppercase">
+                Passo 1
+              </span>
+            </div>
+          )}
+
           {/* BOTÃO 1: ANOTAR NA CONTA (FIADO) */}
           <button
             onClick={handleRegisterFiado}
-            disabled={isSubmitting || !selectedUser}
-            className="w-full py-4 px-5 rounded-2xl bg-amber-500 hover:bg-amber-600 active:scale-98 text-white font-extrabold text-base shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2.5 transition-all disabled:opacity-50"
+            disabled={isSubmitting}
+            className="w-full py-4 px-5 rounded-2xl bg-amber-500 hover:bg-amber-600 active:scale-98 text-white font-extrabold text-base shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2.5 transition-all disabled:opacity-50 cursor-pointer"
           >
             <BookmarkCheck className="w-5 h-5" />
-            <span>Anotar na Minha Conta (Pagar Depois)</span>
+            <span>
+              {isSubmitting
+                ? 'Anotando...'
+                : selectedUser && !selectedUser.name.toLowerCase().includes('avulso')
+                ? `Anotar na Conta de ${selectedUser.name.split(' ')[0]} (Pagar Depois)`
+                : 'Anotar na Minha Conta (Pagar Depois)'}
+            </span>
           </button>
 
           {/* BOTÃO 2: PAGAR AGORA NO PIX */}
           <button
-            onClick={() => {
-              if (!selectedUser) {
-                alert('Selecione quem está pegando o picolé antes de pagar.');
-                return;
-              }
-              setIsPixModalOpen(true);
-            }}
-            disabled={isSubmitting || !selectedUser}
-            className="w-full py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-extrabold text-base shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 transition-all disabled:opacity-50"
+            onClick={handleOpenPix}
+            disabled={isSubmitting}
+            className="w-full py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-extrabold text-base shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 transition-all disabled:opacity-50 cursor-pointer"
           >
             <QrCode className="w-5 h-5" />
-            <span>Pagar Agora no Pix ({formatCurrency(totalPrice)})</span>
+            <span>
+              {isSubmitting
+                ? 'Processando...'
+                : `Pagar Agora no Pix (${formatCurrency(totalPrice)})`}
+            </span>
           </button>
         </div>
 
@@ -311,6 +417,17 @@ export function App() {
           onClose={() => setIsHistoryModalOpen(false)}
           consumptions={userConsumptions}
           userName={selectedUser.name}
+        />
+      )}
+
+      {/* MODAL PIN DE SEGURANÇA */}
+      {selectedUser && (
+        <PinModal
+          isOpen={isPinModalOpen}
+          onClose={() => setIsPinModalOpen(false)}
+          user={selectedUser}
+          onSuccess={confirmRegisterFiado}
+          onSetPin={handleSetPin}
         />
       )}
 

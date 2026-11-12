@@ -113,14 +113,14 @@ class ApiClient {
     return this.getLocalUsers().filter((u) => u.active);
   }
 
-  async createUser(name: string, phone?: string): Promise<User> {
+  async createUser(name: string, phone?: string, pin?: string): Promise<User> {
     const hasServer = await this.detectApi();
     if (hasServer) {
       try {
         const res = await fetch('/api/users', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, phone }),
+          body: JSON.stringify({ name, phone, pin }),
         });
         if (res.ok) return await res.json();
       } catch (e) {
@@ -133,6 +133,7 @@ class ApiClient {
     if (existing) {
       existing.active = true;
       if (phone) existing.phone = phone;
+      if (pin) existing.pin = pin;
       this.saveLocalUsers(users);
       return existing;
     }
@@ -141,12 +142,37 @@ class ApiClient {
       id: Date.now(),
       name: name.trim(),
       phone: phone?.trim() || '',
+      pin: pin?.trim() || '',
       active: true,
       created_at: new Date().toISOString(),
     };
     users.push(newUser);
     this.saveLocalUsers(users);
     return newUser;
+  }
+
+  async updateUser(userId: number, data: { pin?: string; phone?: string }): Promise<void> {
+    const hasServer = await this.detectApi();
+    if (hasServer) {
+      try {
+        const res = await fetch('/api/users', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: userId, ...data }),
+        });
+        if (res.ok) return;
+      } catch (e) {
+        console.warn('API /api/users PATCH failed, using local fallback', e);
+      }
+    }
+
+    const users = this.getLocalUsers();
+    const user = users.find((u) => u.id === userId);
+    if (user) {
+      if (data.pin !== undefined) user.pin = data.pin;
+      if (data.phone !== undefined) user.phone = data.phone;
+      this.saveLocalUsers(users);
+    }
   }
 
   async registerConsumption(data: {

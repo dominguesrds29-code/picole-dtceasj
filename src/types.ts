@@ -2,6 +2,7 @@ export interface User {
   id: number;
   name: string;
   phone?: string;
+  pin?: string;
   active: boolean;
   created_at?: string;
 }

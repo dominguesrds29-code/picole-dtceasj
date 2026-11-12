@@ -20,6 +20,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         u.id,
         u.name,
         u.phone,
+        u.pin,
         u.active,
         COALESCE(SUM(c.quantity), 0) as total_quantity,
         COALESCE(SUM(CASE WHEN c.status = 'pendente' THEN c.quantity ELSE 0 END), 0) as pending_quantity,
@@ -30,7 +31,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       FROM users u
       LEFT JOIN consumptions c ON c.user_id = u.id
       WHERE u.active = 1
-      GROUP BY u.id, u.name, u.phone, u.active
+      GROUP BY u.id, u.name, u.phone, u.pin, u.active
       ORDER BY pending_total DESC, u.name COLLATE NOCASE ASC
     `).all();
 
@@ -39,6 +40,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         id: row.id,
         name: row.name,
         phone: row.phone,
+        pin: row.pin,
         active: row.active === 1,
       },
       total_quantity: Number(row.total_quantity || 0),

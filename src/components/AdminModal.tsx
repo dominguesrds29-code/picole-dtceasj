@@ -14,6 +14,7 @@ import {
   FileSpreadsheet,
   Save,
   Check,
+  KeyRound,
 } from 'lucide-react';
 
 interface AdminModalProps {
@@ -113,6 +114,24 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     );
 
     window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+  };
+
+  const handleResetPin = async (userSummary: UserSummary) => {
+    const currentPin = userSummary.user.pin ? `(PIN atual: ${userSummary.user.pin})` : '(Sem PIN cadastrado)';
+    const newPin = window.prompt(
+      `Redefinir PIN de ${userSummary.user.name} ${currentPin}.\nDigite o novo PIN de 4 números (ou deixe em branco para resetar):`,
+      userSummary.user.pin || ''
+    );
+    if (newPin === null) return;
+    const cleanPin = newPin.trim();
+    if (cleanPin && cleanPin.length !== 4) {
+      alert('O PIN deve conter exatamente 4 números.');
+      return;
+    }
+    await api.updateUser(userSummary.user.id, { pin: cleanPin });
+    alert(`PIN de ${userSummary.user.name} atualizado com sucesso!`);
+    loadAdminData();
+    onRefreshData();
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -302,6 +321,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => handleResetPin(item)}
+                            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold transition-all shadow-xs cursor-pointer"
+                            title={`Redefinir PIN de ${item.user.name}`}
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                          </button>
                           {item.pending_total > 0 && (
                             <>
                               <button
