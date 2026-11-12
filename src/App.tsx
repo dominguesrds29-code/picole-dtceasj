@@ -355,11 +355,7 @@ export function App() {
           >
             <BookmarkCheck className="w-5 h-5" />
             <span>
-              {isSubmitting
-                ? 'Anotando...'
-                : selectedUser && !selectedUser.name.toLowerCase().includes('avulso')
-                ? `Anotar na Conta de ${selectedUser.name.split(' ')[0]} (Pagar Depois)`
-                : 'Anotar na Minha Conta (Pagar Depois)'}
+              {isSubmitting ? 'Anotando...' : 'Anotar na Conta (Pagar Depois)'}
             </span>
           </button>
 
