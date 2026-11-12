@@ -1,0 +1,328 @@
+import { useState, useEffect } from 'react';
+import confetti from 'canvas-confetti';
+import { api } from './services/api';
+import type { User, Settings, Consumption } from './types';
+import { UserSelector } from './components/UserSelector';
+import { PixModal } from './components/PixModal';
+import { MyHistoryModal } from './components/MyHistoryModal';
+import { AdminModal } from './components/AdminModal';
+import {
+  Lock,
+  Plus,
+  Minus,
+  QrCode,
+  BookmarkCheck,
+  History,
+  CheckCircle2,
+} from 'lucide-react';
+
+export function App() {
+  const [users, setUsers] = useState<User[]>([]);
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [settings, setSettings] = useState<Settings>({
+    item_price: 2.0,
+    pix_key: 'financeiro@empresa.com',
+    pix_name: 'Responsavel Picoles',
+    pix_city: 'SAO PAULO',
+    admin_pin: '1234',
+  });
+
+  const [quantity, setQuantity] = useState(1);
+  const [isPixModalOpen, setIsPixModalOpen] = useState(false);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+  const [userConsumptions, setUserConsumptions] = useState<Consumption[]>([]);
+
+  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Carregar dados iniciais
+  const loadInitialData = async () => {
+    try {
+      const [fetchedUsers, fetchedSettings] = await Promise.all([
+        api.getUsers(),
+        api.getSettings(),
+      ]);
+      setUsers(fetchedUsers);
+      setSettings(fetchedSettings);
+
+      // Recuperar usuário lembrado no celular
+      const savedUserId = localStorage.getItem('picoles_last_user_id');
+      if (savedUserId) {
+        const found = fetchedUsers.find((u) => u.id === Number(savedUserId));
+        if (found) {
+          setSelectedUser(found);
+        }
+      }
+    } catch (e) {
+      console.error('Erro ao carregar dados:', e);
+    }
+  };
+
+  useEffect(() => {
+    loadInitialData();
+  }, []);
+
+  // Carregar histórico quando seleciona usuário
+  useEffect(() => {
+    if (selectedUser) {
+      api.getConsumptions(selectedUser.id).then(setUserConsumptions);
+      localStorage.setItem('picoles_last_user_id', String(selectedUser.id));
+    }
+  }, [selectedUser]);
+
+  const handleSelectUser = (user: User) => {
+    setSelectedUser(user);
+    setFeedbackMessage(null);
+  };
+
+  const handleAddUser = async (name: string, phone?: string) => {
+    const newUser = await api.createUser(name, phone);
+    setUsers((prev) => [...prev, newUser]);
+    return newUser;
+  };
+
+  const triggerConfetti = () => {
+    confetti({
+      particleCount: 80,
+      spread: 60,
+      origin: { y: 0.75 },
+    });
+  };
+
+  const totalPrice = Number((quantity * (settings.item_price || 2.0)).toFixed(2));
+
+  // AÇÃO 1: Anotar na conta (Fiado)
+  const handleRegisterFiado = async () => {
+    if (!selectedUser) {
+      alert('Por favor, informe quem está pegando o picolé antes de continuar.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await api.registerConsumption({
+        user_id: selectedUser.id,
+        quantity,
+        payment_method: 'fiado',
+      });
+
+      triggerConfetti();
+      setFeedbackMessage(`Anotado na conta de ${selectedUser.name}! Bom picolé! 🍦😋`);
+      setQuantity(1);
+
+      // Atualiza histórico
+      const updated = await api.getConsumptions(selectedUser.id);
+      setUserConsumptions(updated);
+
+      setTimeout(() => setFeedbackMessage(null), 4000);
+    } catch (err: any) {
+      alert('Erro ao anotar: ' + err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // AÇÃO 2: Confirmar pagamento Pix
+  const handleConfirmPixPayment = async () => {
+    if (!selectedUser) return;
+
+    setIsSubmitting(true);
+    try {
+      await api.registerConsumption({
+        user_id: selectedUser.id,
+        quantity,
+        payment_method: 'pix_imediato',
+      });
+
+      setIsPixModalOpen(false);
+      triggerConfetti();
+      setFeedbackMessage(`Pix registrado com sucesso! Obrigado, ${selectedUser.name}! ✨🍦`);
+      setQuantity(1);
+
+      const updated = await api.getConsumptions(selectedUser.id);
+      setUserConsumptions(updated);
+
+      setTimeout(() => setFeedbackMessage(null), 4000);
+    } catch (err: any) {
+      alert('Erro ao confirmar Pix: ' + err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-linear-to-b from-cyan-500/10 via-slate-50 to-slate-100 flex flex-col justify-between p-4 sm:p-6 max-w-md mx-auto">
+      {/* BARRA SUPERIOR */}
+      <header className="flex items-center justify-between pt-1 pb-4">
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-cyan-600 text-white flex items-center justify-center text-xl shadow-md shadow-cyan-600/20">
+            🍦
+          </div>
+          <div>
+            <h1 className="text-lg font-black text-slate-800 tracking-tight leading-none">
+              Picolé da Firma
+            </h1>
+            <span className="text-[11px] font-semibold text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full inline-block mt-0.5 border border-cyan-100">
+              R$ {settings.item_price.toFixed(2)} a unidade
+            </span>
+          </div>
+        </div>
+
+        <button
+          onClick={() => setIsAdminModalOpen(true)}
+          className="p-2.5 rounded-xl bg-white text-slate-500 hover:text-slate-800 shadow-xs border border-slate-200/80 hover:bg-slate-50 transition-colors"
+          title="Área do Responsável"
+        >
+          <Lock className="w-4 h-4" />
+        </button>
+      </header>
+
+      {/* ÁREA PRINCIPAL */}
+      <main className="space-y-4 my-auto py-2">
+        {/* IDENTIFICAÇÃO DO USUÁRIO */}
+        <UserSelector
+          users={users}
+          selectedUser={selectedUser}
+          onSelectUser={handleSelectUser}
+          onAddUser={handleAddUser}
+        />
+
+        {/* FEEDBACK DE SUCESSO */}
+        {feedbackMessage && (
+          <div className="bg-emerald-500 text-white p-4 rounded-2xl shadow-lg shadow-emerald-500/30 flex items-center gap-3 animate-in slide-in-from-top duration-300">
+            <CheckCircle2 className="w-6 h-6 shrink-0" />
+            <p className="text-xs sm:text-sm font-bold leading-snug">{feedbackMessage}</p>
+          </div>
+        )}
+
+        {/* CONTADOR DE PICOLÉS */}
+        <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 text-center relative overflow-hidden">
+          <div className="text-6xl mb-2 select-none animate-bounce duration-1000">
+            🍦
+          </div>
+          <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+            Quantos você está pegando?
+          </p>
+
+          {/* CONTROLE DE QUANTIDADE */}
+          <div className="flex items-center justify-center gap-4 my-3">
+            <button
+              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+              disabled={quantity <= 1}
+              className="w-12 h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center disabled:opacity-40 transition-all active:scale-90"
+            >
+              <Minus className="w-5 h-5" />
+            </button>
+
+            <div className="min-w-[60px]">
+              <span className="text-4xl font-black text-slate-800 tracking-tight">
+                {quantity}
+              </span>
+            </div>
+
+            <button
+              onClick={() => setQuantity((q) => q + 1)}
+              className="w-12 h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-all active:scale-90"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* VALOR TOTAL */}
+          <div className="mt-3 pt-3 border-t border-slate-100">
+            <span className="text-xs text-slate-400 block font-medium">Valor Total:</span>
+            <span className="text-2xl font-black text-slate-900 tracking-tight">
+              R$ {totalPrice.toFixed(2)}
+            </span>
+          </div>
+        </div>
+
+        {/* BOTÕES DE AÇÃO PRINCIPAL */}
+        <div className="space-y-2.5 pt-1">
+          {/* BOTÃO 1: ANOTAR NA CONTA (FIADO) */}
+          <button
+            onClick={handleRegisterFiado}
+            disabled={isSubmitting || !selectedUser}
+            className="w-full py-4 px-5 rounded-2xl bg-amber-500 hover:bg-amber-600 active:scale-98 text-white font-extrabold text-base shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2.5 transition-all disabled:opacity-50"
+          >
+            <BookmarkCheck className="w-5 h-5" />
+            <span>Anotar na Minha Conta (Pagar Depois)</span>
+          </button>
+
+          {/* BOTÃO 2: PAGAR AGORA NO PIX */}
+          <button
+            onClick={() => {
+              if (!selectedUser) {
+                alert('Selecione quem está pegando o picolé antes de pagar.');
+                return;
+              }
+              setIsPixModalOpen(true);
+            }}
+            disabled={isSubmitting || !selectedUser}
+            className="w-full py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-extrabold text-base shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 transition-all disabled:opacity-50"
+          >
+            <QrCode className="w-5 h-5" />
+            <span>Pagar Agora no Pix (R$ {totalPrice.toFixed(2)})</span>
+          </button>
+        </div>
+
+        {/* LINK HISTÓRICO DO USUÁRIO */}
+        {selectedUser && (
+          <div className="text-center pt-2">
+            <button
+              onClick={() => setIsHistoryModalOpen(true)}
+              className="text-xs text-slate-500 hover:text-slate-800 font-semibold inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg hover:bg-white/60 transition-colors"
+            >
+              <History className="w-3.5 h-3.5 text-cyan-600" />
+              Ver meu histórico / saldo em aberto
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* RODAPÉ */}
+      <footer className="text-center py-3 text-[11px] text-slate-400">
+        Pronto para hospedar no Cloudflare Pages 🚀
+      </footer>
+
+      {/* MODAL PIX */}
+      {selectedUser && (
+        <PixModal
+          isOpen={isPixModalOpen}
+          onClose={() => setIsPixModalOpen(false)}
+          onConfirmPayment={handleConfirmPixPayment}
+          quantity={quantity}
+          totalPrice={totalPrice}
+          settings={settings}
+          userName={selectedUser.name}
+        />
+      )}
+
+      {/* MODAL HISTÓRICO PESSOAL */}
+      {selectedUser && (
+        <MyHistoryModal
+          isOpen={isHistoryModalOpen}
+          onClose={() => setIsHistoryModalOpen(false)}
+          consumptions={userConsumptions}
+          userName={selectedUser.name}
+        />
+      )}
+
+      {/* MODAL ADMINISTRADOR */}
+      <AdminModal
+        isOpen={isAdminModalOpen}
+        onClose={() => setIsAdminModalOpen(false)}
+        settings={settings}
+        onUpdateSettings={setSettings}
+        onRefreshData={() => {
+          if (selectedUser) {
+            api.getConsumptions(selectedUser.id).then(setUserConsumptions);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+export default App;

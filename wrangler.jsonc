@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "picole-dtceasj",
+  "compatibility_date": "2024-09-23",
+  "pages_build_output_dir": "./dist",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "picoles-db",
+      "database_id": "d4273352-235a-4568-963f-88dbdca114bd"
+    }
+  ]
+}
