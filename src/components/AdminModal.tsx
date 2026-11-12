@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { Settings, UserSummary, MetricsSummary, Consumption } from '../types';
 import { api } from '../services/api';
+import { formatCurrency } from '../utils/format';
 import {
   X,
   Lock,
@@ -85,7 +86,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   };
 
   const handleSettleUser = async (userSummary: UserSummary) => {
-    const confirmMsg = `Confirma que recebeu o pagamento de R$ ${userSummary.pending_total.toFixed(2)} de ${userSummary.user.name}?`;
+    const confirmMsg = `Confirma que recebeu o pagamento de ${formatCurrency(userSummary.pending_total)} de ${userSummary.user.name}?`;
     if (!window.confirm(confirmMsg)) return;
 
     await api.settleUserDebts(userSummary.user.id);
@@ -108,7 +109,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
 
     const text = encodeURIComponent(
-      `Olá ${userSummary.user.name}! Tudo bem?\n\nPassando para o fechamento dos *picolés da firma* 🍦:\nVocê consumiu *${userSummary.pending_quantity} picolé(s)*, totalizando *R$ ${userSummary.pending_total.toFixed(2)}*.\n\nSegue a chave Pix para acertar:\n🔑 *${settings.pix_key}*\n(${settings.pix_name})\n\nMuito obrigado!`
+      `Olá ${userSummary.user.name}! Tudo bem?\n\nPassando para o fechamento dos *picolés da firma* 🍦:\nVocê consumiu *${userSummary.pending_quantity} picolé(s)*, totalizando *${formatCurrency(userSummary.pending_total)}*.\n\nSegue a chave Pix para acertar:\n🔑 *${settings.pix_key}*\n(${settings.pix_name})\n\nMuito obrigado!`
     );
 
     window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
@@ -225,7 +226,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   <div className="p-3 bg-amber-50 rounded-2xl border border-amber-100">
                     <span className="text-[11px] text-amber-700 font-semibold block">A Receber (Conta)</span>
                     <span className="text-base sm:text-lg font-black text-amber-900">
-                      R$ {metrics?.totalPendingAmount.toFixed(2) || '0.00'}
+                      {formatCurrency(metrics?.totalPendingAmount || 0)}
                     </span>
                     <span className="text-[10px] text-amber-600 block mt-0.5">
                       {metrics?.pendingPopsicles || 0} picolés
@@ -235,7 +236,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-100">
                     <span className="text-[11px] text-emerald-700 font-semibold block">Total Recebido</span>
                     <span className="text-base sm:text-lg font-black text-emerald-900">
-                      R$ {metrics?.totalPaidAmount.toFixed(2) || '0.00'}
+                      {formatCurrency(metrics?.totalPaidAmount || 0)}
                     </span>
                     <span className="text-[10px] text-emerald-600 block mt-0.5">pagos via Pix</span>
                   </div>
@@ -294,7 +295,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                             </span>
                             {item.pending_total > 0 && (
                               <span className="font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded-md">
-                                R$ {item.pending_total.toFixed(2)}
+                                {formatCurrency(item.pending_total)}
                               </span>
                             )}
                           </div>
@@ -364,7 +365,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         </div>
                         <div className="text-right">
                           <span className="font-bold text-slate-800 text-xs block">
-                            R$ {c.total_price.toFixed(2)}
+                            {formatCurrency(c.total_price)}
                           </span>
                           <span
                             className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-md ${

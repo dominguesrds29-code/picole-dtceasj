@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { X, Copy, Check, QrCode } from 'lucide-react';
 import { generatePixPayload } from '../utils/pix';
+import { formatCurrency } from '../utils/format';
 import type { Settings } from '../types';
 
 interface PixModalProps {
@@ -60,7 +61,7 @@ export const PixModal: React.FC<PixModalProps> = ({
         <h3 className="text-xl font-bold text-slate-800">Pagamento Pix</h3>
         <p className="text-sm text-slate-500 mt-0.5">
           {quantity}x picolé{quantity > 1 ? 's' : ''} • Total:{' '}
-          <span className="font-bold text-emerald-600">R$ {totalPrice.toFixed(2)}</span>
+          <span className="font-bold text-emerald-600">{formatCurrency(totalPrice)}</span>
         </p>
 
         {/* QR CODE CONTAINER */}

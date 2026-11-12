@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { api } from './services/api';
+import { formatCurrency } from './utils/format';
 import type { User, Settings, Consumption } from './types';
 import { UserSelector } from './components/UserSelector';
 import { PixModal } from './components/PixModal';
@@ -156,15 +157,15 @@ export function App() {
       {/* BARRA SUPERIOR */}
       <header className="flex items-center justify-between pt-1 pb-4">
         <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-2xl bg-cyan-600 text-white flex items-center justify-center text-xl shadow-md shadow-cyan-600/20">
-            🍦
+          <div className="w-10 h-10 rounded-2xl bg-cyan-600/10 border border-cyan-200 text-white flex items-center justify-center shadow-xs overflow-hidden p-1">
+            <img src="/picole.png" alt="Picolé" className="h-full object-contain" />
           </div>
           <div>
             <h1 className="text-lg font-black text-slate-800 tracking-tight leading-none">
               Picolé da Firma
             </h1>
             <span className="text-[11px] font-semibold text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-full inline-block mt-0.5 border border-cyan-100">
-              R$ {settings.item_price.toFixed(2)} a unidade
+              {formatCurrency(settings.item_price)} a unidade
             </span>
           </div>
         </div>
@@ -198,8 +199,12 @@ export function App() {
 
         {/* CONTADOR DE PICOLÉS */}
         <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 text-center relative overflow-hidden">
-          <div className="text-6xl mb-2 select-none animate-bounce duration-1000">
-            🍦
+          <div className="flex justify-center mb-3 select-none">
+            <img
+              src="/picole.png"
+              alt="Picolé"
+              className="h-32 object-contain drop-shadow-md hover:scale-105 transition-transform duration-300"
+            />
           </div>
           <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
             Quantos você está pegando?
@@ -233,7 +238,7 @@ export function App() {
           <div className="mt-3 pt-3 border-t border-slate-100">
             <span className="text-xs text-slate-400 block font-medium">Valor Total:</span>
             <span className="text-2xl font-black text-slate-900 tracking-tight">
-              R$ {totalPrice.toFixed(2)}
+              {formatCurrency(totalPrice)}
             </span>
           </div>
         </div>
@@ -263,7 +268,7 @@ export function App() {
             className="w-full py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-extrabold text-base shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 transition-all disabled:opacity-50"
           >
             <QrCode className="w-5 h-5" />
-            <span>Pagar Agora no Pix (R$ {totalPrice.toFixed(2)})</span>
+            <span>Pagar Agora no Pix ({formatCurrency(totalPrice)})</span>
           </button>
         </div>
 

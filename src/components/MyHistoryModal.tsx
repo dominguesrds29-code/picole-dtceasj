@@ -1,4 +1,5 @@
 import { X, Clock, CheckCircle2, AlertCircle } from 'lucide-react';
+import { formatCurrency } from '../utils/format';
 import type { Consumption } from '../types';
 
 interface MyHistoryModalProps {
@@ -44,7 +45,7 @@ export const MyHistoryModal: React.FC<MyHistoryModalProps> = ({
         <div className="my-3 p-3.5 bg-amber-50 border border-amber-100 rounded-2xl flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-amber-800 block">Seu saldo a pagar:</span>
-            <span className="text-xl font-black text-amber-900">R$ {totalPending.toFixed(2)}</span>
+            <span className="text-xl font-black text-amber-900">{formatCurrency(totalPending)}</span>
           </div>
           <div className="text-right text-xs text-amber-700 font-medium">
             {totalPendingQty} picolé{totalPendingQty === 1 ? '' : 's'} em aberto
@@ -91,7 +92,7 @@ export const MyHistoryModal: React.FC<MyHistoryModalProps> = ({
 
                   <div className="text-right">
                     <span className="font-bold text-slate-800 text-xs block">
-                      R$ {item.total_price.toFixed(2)}
+                      {formatCurrency(item.total_price)}
                     </span>
                     <span
                       className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-md ${
