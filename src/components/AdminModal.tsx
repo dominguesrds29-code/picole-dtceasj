@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import type { Settings, UserSummary, MetricsSummary, Consumption, StockSummary } from '../types';
 import { api } from '../services/api';
 import { formatCurrency } from '../utils/format';
@@ -51,7 +51,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [stockMode, setStockMode] = useState<'add' | 'set'>('add');
   const [stockSaving, setStockSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [onlyDebtors, setOnlyDebtors] = useState(true);
+  const [debtFilter, setDebtFilter] = useState<'debtors' | 'paid' | 'all'>('debtors');
+  const [debtSort, setDebtSort] = useState<'debt_desc' | 'qty_desc' | 'name_asc' | 'recent_desc'>('debt_desc');
+
+  // Filtros do Extrato Geral
+  const [extratoUserId, setExtratoUserId] = useState<string>('all');
+  const [extratoMethod, setExtratoMethod] = useState<'all' | 'pix_imediato' | 'fiado'>('all');
+  const [extratoStatus, setExtratoStatus] = useState<'all' | 'pago' | 'pendente'>('all');
+  const [extratoPeriod, setExtratoPeriod] = useState<'all' | 'today' | '7d' | '30d' | 'custom'>('all');
+  const [extratoStartDate, setExtratoStartDate] = useState('');
+  const [extratoEndDate, setExtratoEndDate] = useState('');
 
   // Settings form
   const [formData, setFormData] = useState<Settings>(settings);
@@ -193,6 +202,89 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     await api.deleteStockEntry(id);
     await loadAdminData();
   };
+
+  const filteredUserSummaries = useMemo(() => {
+    const list = userSummaries.filter((s) => {
+      if (debtFilter === 'debtors' && s.pending_total <= 0) return false;
+      if (debtFilter === 'paid' && s.pending_total > 0) return false;
+      if (searchTerm && !s.user.name.toLowerCase().includes(searchTerm.toLowerCase())) {
+        return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      if (debtSort === 'debt_desc') {
+        return b.pending_total - a.pending_total || a.user.name.localeCompare(b.user.name);
+      }
+      if (debtSort === 'qty_desc') {
+        return b.total_quantity - a.total_quantity || a.user.name.localeCompare(b.user.name);
+      }
+      if (debtSort === 'recent_desc') {
+        const da = a.last_consumption ? new Date(a.last_consumption).getTime() : 0;
+        const db = b.last_consumption ? new Date(b.last_consumption).getTime() : 0;
+        return db - da || a.user.name.localeCompare(b.user.name);
+      }
+      return a.user.name.localeCompare(b.user.name);
+    });
+
+    return list;
+  }, [userSummaries, debtFilter, debtSort, searchTerm]);
+
+  const filteredConsumptions = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+    return allConsumptions.filter((c) => {
+      if (extratoUserId !== 'all' && String(c.user_id) !== extratoUserId) return false;
+      if (extratoMethod !== 'all' && c.payment_method !== extratoMethod) return false;
+      if (extratoStatus !== 'all' && c.status !== extratoStatus) return false;
+
+      if (extratoPeriod !== 'all') {
+        const itemTime = new Date(c.created_at).getTime();
+        if (extratoPeriod === 'today' && itemTime < startOfToday) return false;
+        if (extratoPeriod === '7d' && itemTime < startOfToday - 6 * 86400000) return false;
+        if (extratoPeriod === '30d' && itemTime < startOfToday - 29 * 86400000) return false;
+        if (extratoPeriod === 'custom') {
+          if (extratoStartDate) {
+            const start = new Date(`${extratoStartDate}T00:00:00`).getTime();
+            if (itemTime < start) return false;
+          }
+          if (extratoEndDate) {
+            const end = new Date(`${extratoEndDate}T23:59:59`).getTime();
+            if (itemTime > end) return false;
+          }
+        }
+      }
+
+      return true;
+    });
+  }, [
+    allConsumptions,
+    extratoUserId,
+    extratoMethod,
+    extratoStatus,
+    extratoPeriod,
+    extratoStartDate,
+    extratoEndDate,
+  ]);
+
+  const extratoTotals = useMemo(() => {
+    return filteredConsumptions.reduce(
+      (acc, c) => {
+        acc.qty += c.quantity;
+        acc.amount += c.total_price;
+        return acc;
+      },
+      { qty: 0, amount: 0 }
+    );
+  }, [filteredConsumptions]);
+
+  const hasExtratoFilters =
+    extratoUserId !== 'all' ||
+    extratoMethod !== 'all' ||
+    extratoStatus !== 'all' ||
+    extratoPeriod !== 'all';
 
   if (!isOpen) return null;
 
@@ -346,47 +438,73 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 </div>
 
                 {/* FILTROS E BUSCA */}
-                <div className="flex items-center gap-2 mb-2 text-xs">
-                  <div className="relative flex-1">
-                    <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Buscar por nome..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-1 focus:ring-cyan-500 outline-hidden"
-                    />
+                <div className="space-y-2 mb-2.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder="Buscar consumidor por nome..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-1 focus:ring-cyan-500 outline-hidden"
+                      />
+                    </div>
+                    <select
+                      value={debtSort}
+                      onChange={(e) => setDebtSort(e.target.value as any)}
+                      className="py-1.5 px-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 font-medium focus:ring-1 focus:ring-cyan-500 outline-hidden"
+                      title="Ordenar consumidores"
+                    >
+                      <option value="debt_desc">Maior débito</option>
+                      <option value="qty_desc">Mais picolés</option>
+                      <option value="recent_desc">Mais recente</option>
+                      <option value="name_asc">Nome (A-Z)</option>
+                    </select>
                   </div>
-                  <label className="flex items-center gap-1.5 font-medium text-slate-600 cursor-pointer shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={onlyDebtors}
-                      onChange={(e) => setOnlyDebtors(e.target.checked)}
-                      className="rounded text-cyan-600 focus:ring-0"
-                    />
-                    Apenas com débitos
-                  </label>
+
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { id: 'debtors', label: 'Com débitos' },
+                      { id: 'paid', label: 'Quitados' },
+                      { id: 'all', label: 'Todos' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setDebtFilter(opt.id as any)}
+                        className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                          debtFilter === opt.id
+                            ? 'bg-slate-800 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <span className="ml-auto text-[11px] text-slate-400 font-medium">
+                      {filteredUserSummaries.length} pessoa{filteredUserSummaries.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
                 </div>
 
                 {/* LISTA DE DEVEDORES */}
                 <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                  {userSummaries
-                    .filter((s) => {
-                      if (onlyDebtors && s.pending_total <= 0) return false;
-                      if (searchTerm && !s.user.name.toLowerCase().includes(searchTerm.toLowerCase()))
-                        return false;
-                      return true;
-                    })
-                    .map((item) => (
+                  {filteredUserSummaries.length === 0 ? (
+                    <div className="text-center py-8 text-slate-400 text-xs">
+                      Nenhum consumidor encontrado com esses filtros.
+                    </div>
+                  ) : (
+                    filteredUserSummaries.map((item) => (
                       <div
                         key={item.user.id}
                         className="p-3 rounded-2xl border border-slate-100 bg-slate-50 flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="min-w-0">
                           <h5 className="font-bold text-slate-800 text-sm truncate">{item.user.name}</h5>
-                          <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
+                          <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
                             <span>
-                              {item.pending_quantity} picolé{item.pending_quantity === 1 ? '' : 's'} devidos
+                              {item.pending_quantity} devido{item.pending_quantity === 1 ? '' : 's'} • {item.total_quantity} total
                             </span>
                             {item.pending_total > 0 && (
                               <span className="font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded-md">
@@ -397,6 +515,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => {
+                              setExtratoUserId(String(item.user.id));
+                              setActiveTab('extrato');
+                            }}
+                            className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 font-bold transition-all shadow-xs cursor-pointer"
+                            title={`Ver extrato de ${item.user.name}`}
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             onClick={() => handleResetPin(item)}
                             className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold transition-all shadow-xs cursor-pointer"
@@ -438,7 +566,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           )}
                         </div>
                       </div>
-                    ))}
+                    ))
+                  )}
                 </div>
               </div>
             )}
@@ -620,49 +749,157 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
             {/* ABA 3: EXTRATO GERAL */}
             {activeTab === 'extrato' && (
-              <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                {allConsumptions.length === 0 ? (
-                  <div className="text-center py-10 text-slate-400 text-xs">
-                    Nenhum consumo registrado ainda.
-                  </div>
-                ) : (
-                  allConsumptions.map((c) => {
-                    const date = new Date(c.created_at);
-                    const formatted = date.toLocaleDateString('pt-BR', {
-                      day: '2-digit',
-                      month: '2-digit',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    });
+              <div className="flex-1 flex flex-col min-h-0">
+                {/* Filtros do Extrato */}
+                <div className="space-y-2 mb-2.5 text-xs bg-slate-50 p-2.5 rounded-2xl border border-slate-100">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                    <select
+                      value={extratoUserId}
+                      onChange={(e) => setExtratoUserId(e.target.value)}
+                      className="p-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700 outline-hidden focus:ring-1 focus:ring-cyan-500"
+                    >
+                      <option value="all">Todos consumidores</option>
+                      {userSummaries.map((u) => (
+                        <option key={u.user.id} value={String(u.user.id)}>
+                          {u.user.name}
+                        </option>
+                      ))}
+                    </select>
 
-                    return (
-                      <div
-                        key={c.id}
-                        className="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between text-xs"
+                    <select
+                      value={extratoMethod}
+                      onChange={(e) => setExtratoMethod(e.target.value as any)}
+                      className="p-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700 outline-hidden focus:ring-1 focus:ring-cyan-500"
+                    >
+                      <option value="all">Todas formas</option>
+                      <option value="fiado">Na Conta</option>
+                      <option value="pix_imediato">Pix na hora</option>
+                    </select>
+
+                    <select
+                      value={extratoStatus}
+                      onChange={(e) => setExtratoStatus(e.target.value as any)}
+                      className="p-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700 outline-hidden focus:ring-1 focus:ring-cyan-500"
+                    >
+                      <option value="all">Todos status</option>
+                      <option value="pendente">Pendente</option>
+                      <option value="pago">Pago</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'all', label: 'Tudo' },
+                      { id: 'today', label: 'Hoje' },
+                      { id: '7d', label: '7 dias' },
+                      { id: '30d', label: '30 dias' },
+                      { id: 'custom', label: 'Data' },
+                    ].map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setExtratoPeriod(p.id as any)}
+                        className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                          extratoPeriod === p.id
+                            ? 'bg-cyan-600 text-white'
+                            : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                        }`}
                       >
-                        <div>
-                          <div className="font-bold text-slate-800">{c.user_name}</div>
-                          <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            {formatted} • {c.quantity}x picolé ({c.payment_method === 'pix_imediato' ? 'Pix' : 'Conta'})
+                        {p.label}
+                      </button>
+                    ))}
+
+                    {hasExtratoFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExtratoUserId('all');
+                          setExtratoMethod('all');
+                          setExtratoStatus('all');
+                          setExtratoPeriod('all');
+                          setExtratoStartDate('');
+                          setExtratoEndDate('');
+                        }}
+                        className="ml-auto text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Limpar filtros
+                      </button>
+                    )}
+                  </div>
+
+                  {extratoPeriod === 'custom' && (
+                    <div className="grid grid-cols-2 gap-1.5 pt-1">
+                      <input
+                        type="date"
+                        value={extratoStartDate}
+                        onChange={(e) => setExtratoStartDate(e.target.value)}
+                        className="p-1.5 rounded-xl bg-white border border-slate-200 text-xs"
+                      />
+                      <input
+                        type="date"
+                        value={extratoEndDate}
+                        onChange={(e) => setExtratoEndDate(e.target.value)}
+                        className="p-1.5 rounded-xl bg-white border border-slate-200 text-xs"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70 text-[11px] text-slate-600">
+                    <span>
+                      <strong>{filteredConsumptions.length}</strong> registro{filteredConsumptions.length === 1 ? '' : 's'} •{' '}
+                      <strong>{extratoTotals.qty}</strong> picolé{extratoTotals.qty === 1 ? '' : 's'}
+                    </span>
+                    <span className="font-bold text-slate-800">
+                      Total: {formatCurrency(extratoTotals.amount)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Lista do Extrato */}
+                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                  {filteredConsumptions.length === 0 ? (
+                    <div className="text-center py-10 text-slate-400 text-xs">
+                      Nenhum consumo encontrado com esses filtros.
+                    </div>
+                  ) : (
+                    filteredConsumptions.map((c) => {
+                      const date = new Date(c.created_at);
+                      const formatted = date.toLocaleDateString('pt-BR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
+
+                      return (
+                        <div
+                          key={c.id}
+                          className="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-slate-800">{c.user_name}</div>
+                            <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {formatted} • {c.quantity}x picolé ({c.payment_method === 'pix_imediato' ? 'Pix' : 'Conta'})
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <span className="font-bold text-slate-800 text-xs block">
+                              {formatCurrency(c.total_price)}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-md ${
+                                c.status === 'pago' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                              }`}
+                            >
+                              {c.status}
+                            </span>
                           </div>
                         </div>
-                        <div className="text-right">
-                          <span className="font-bold text-slate-800 text-xs block">
-                            {formatCurrency(c.total_price)}
-                          </span>
-                          <span
-                            className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-md ${
-                              c.status === 'pago' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
-                            }`}
-                          >
-                            {c.status}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
+                      );
+                    })
+                  )}
+                </div>
               </div>
             )}
 

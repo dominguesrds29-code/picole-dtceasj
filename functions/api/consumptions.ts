@@ -7,7 +7,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const url = new URL(context.request.url);
     const userId = url.searchParams.get('userId');
     const status = url.searchParams.get('status');
-    const limit = parseInt(url.searchParams.get('limit') || '50', 10);
+    const limit = parseInt(url.searchParams.get('limit') || '500', 10);
 
     let query = `
       SELECT c.id, c.user_id, u.name as user_name, c.quantity, c.unit_price, c.total_price,
