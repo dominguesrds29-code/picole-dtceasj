@@ -1,8 +1,9 @@
-import type { User, Consumption, Settings, UserSummary, MetricsSummary } from '../types';
+import type { User, Consumption, Settings, UserSummary, MetricsSummary, StockEntry, StockSummary } from '../types';
 
 const STORAGE_USERS = 'picoles_users';
 const STORAGE_CONSUMPTIONS = 'picoles_consumptions';
 const STORAGE_SETTINGS = 'picoles_settings';
+const STORAGE_STOCK = 'picoles_stock_entries';
 
 const defaultSettings: Settings = {
   item_price: 2.0,
@@ -359,6 +360,96 @@ class ApiClient {
       }
     });
     this.saveLocalConsumptions(consumptions);
+  }
+
+  private getLocalStockEntries(): StockEntry[] {
+    const raw = localStorage.getItem(STORAGE_STOCK);
+    if (!raw) return [];
+    return JSON.parse(raw);
+  }
+
+  private saveLocalStockEntries(entries: StockEntry[]) {
+    localStorage.setItem(STORAGE_STOCK, JSON.stringify(entries));
+  }
+
+  async getStock(): Promise<StockSummary> {
+    const hasServer = await this.detectApi();
+    if (hasServer) {
+      try {
+        const res = await fetch('/api/stock');
+        if (res.ok) return await res.json();
+      } catch (e) {
+        console.warn('API /api/stock failed, using local fallback', e);
+      }
+    }
+
+    const entries = this.getLocalStockEntries();
+    const consumptions = this.getLocalConsumptions();
+    const totalAdded = entries.reduce((sum, e) => sum + e.quantity, 0);
+    const totalConsumed = consumptions.reduce((sum, c) => sum + c.quantity, 0);
+
+    return {
+      currentStock: totalAdded - totalConsumed,
+      totalAdded,
+      totalConsumed,
+      entries,
+    };
+  }
+
+  async addStock(quantity: number, note?: string, mode: 'add' | 'set' = 'add'): Promise<void> {
+    const hasServer = await this.detectApi();
+    if (hasServer) {
+      try {
+        const res = await fetch('/api/stock', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ quantity, note, mode }),
+        });
+        if (res.ok) return;
+      } catch (e) {
+        console.warn('API /api/stock POST failed, using local fallback', e);
+      }
+    }
+
+    const entries = this.getLocalStockEntries();
+    const consumptions = this.getLocalConsumptions();
+    const totalAdded = entries.reduce((sum, e) => sum + e.quantity, 0);
+    const totalConsumed = consumptions.reduce((sum, c) => sum + c.quantity, 0);
+    const currentStock = totalAdded - totalConsumed;
+
+    let qtyToInsert = Math.trunc(quantity);
+    let finalNote = note?.trim() || '';
+
+    if (mode === 'set') {
+      qtyToInsert = Math.trunc(quantity) - currentStock;
+      if (qtyToInsert === 0) return;
+      if (!finalNote) finalNote = `Ajuste manual para ${Math.trunc(quantity)} na geladeira`;
+    } else if (!finalNote) {
+      finalNote = qtyToInsert > 0 ? 'Reposição de estoque' : 'Ajuste de saída';
+    }
+
+    entries.unshift({
+      id: Date.now(),
+      quantity: qtyToInsert,
+      note: finalNote,
+      created_at: new Date().toISOString(),
+    });
+    this.saveLocalStockEntries(entries);
+  }
+
+  async deleteStockEntry(id: number): Promise<void> {
+    const hasServer = await this.detectApi();
+    if (hasServer) {
+      try {
+        const res = await fetch(`/api/stock?id=${id}`, { method: 'DELETE' });
+        if (res.ok) return;
+      } catch (e) {
+        console.warn('API /api/stock DELETE failed, using local fallback', e);
+      }
+    }
+
+    const entries = this.getLocalStockEntries().filter((e) => e.id !== id);
+    this.saveLocalStockEntries(entries);
   }
 }
 

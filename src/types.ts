@@ -48,3 +48,17 @@ export interface MetricsSummary {
   pendingPopsicles: number;
   activeUsersCount: number;
 }
+
+export interface StockEntry {
+  id: number;
+  quantity: number;
+  note?: string | null;
+  created_at: string;
+}
+
+export interface StockSummary {
+  currentStock: number;
+  totalAdded: number;
+  totalConsumed: number;
+  entries: StockEntry[];
+}

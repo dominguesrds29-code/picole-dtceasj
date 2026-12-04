@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import type { Settings, UserSummary, MetricsSummary, Consumption } from '../types';
+import type { Settings, UserSummary, MetricsSummary, Consumption, StockSummary } from '../types';
 import { api } from '../services/api';
 import { formatCurrency } from '../utils/format';
 import {
@@ -16,6 +16,9 @@ import {
   Check,
   KeyRound,
   Trash2,
+  PackagePlus,
+  Snowflake,
+  Plus,
 } from 'lucide-react';
 
 interface AdminModalProps {
@@ -36,12 +39,17 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
-  const [activeTab, setActiveTab] = useState<'debitos' | 'extrato' | 'config'>('debitos');
+  const [activeTab, setActiveTab] = useState<'debitos' | 'estoque' | 'extrato' | 'config'>('debitos');
 
   const [_loading, setLoading] = useState(false);
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
   const [userSummaries, setUserSummaries] = useState<UserSummary[]>([]);
   const [allConsumptions, setAllConsumptions] = useState<Consumption[]>([]);
+  const [stockSummary, setStockSummary] = useState<StockSummary | null>(null);
+  const [stockQty, setStockQty] = useState('');
+  const [stockNote, setStockNote] = useState('');
+  const [stockMode, setStockMode] = useState<'add' | 'set'>('add');
+  const [stockSaving, setStockSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [onlyDebtors, setOnlyDebtors] = useState(true);
 
@@ -53,12 +61,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const loadAdminData = async () => {
     setLoading(true);
     try {
-      const summaryData = await api.getSummary();
+      const [summaryData, consumptionsData, stockData] = await Promise.all([
+        api.getSummary(),
+        api.getConsumptions(),
+        api.getStock(),
+      ]);
       setMetrics(summaryData.metrics);
       setUserSummaries(summaryData.users);
-
-      const consumptionsData = await api.getConsumptions();
       setAllConsumptions(consumptionsData);
+      setStockSummary(stockData);
     } finally {
       setLoading(false);
     }
@@ -155,6 +166,34 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setTimeout(() => setSettingsSaved(false), 2500);
   };
 
+  const handleSaveStock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const qty = parseInt(stockQty, 10);
+    if (isNaN(qty) || (stockMode === 'add' && qty === 0)) {
+      alert('Informe uma quantidade válida.');
+      return;
+    }
+
+    setStockSaving(true);
+    try {
+      await api.addStock(qty, stockNote, stockMode);
+      setStockQty('');
+      setStockNote('');
+      setStockMode('add');
+      await loadAdminData();
+    } catch (err: any) {
+      alert('Erro ao salvar estoque: ' + err.message);
+    } finally {
+      setStockSaving(false);
+    }
+  };
+
+  const handleDeleteStockEntry = async (id: number) => {
+    if (!window.confirm('Remover este registro de estoque?')) return;
+    await api.deleteStockEntry(id);
+    await loadAdminData();
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -220,33 +259,57 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           /* CONTEÚDO AUTENTICADO */
           <div className="flex-1 flex flex-col min-h-0 pt-3">
             {/* Abas */}
-            <div className="flex gap-2 border-b border-slate-100 pb-3 mb-3 text-xs font-semibold">
+            <div className="flex gap-1.5 overflow-x-auto border-b border-slate-100 pb-3 mb-3 text-xs font-semibold shrink-0">
               <button
                 onClick={() => setActiveTab('debitos')}
-                className={`py-2 px-3.5 rounded-xl transition-colors flex items-center gap-1.5 ${
+                className={`py-2 px-3 rounded-xl transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   activeTab === 'debitos' ? 'bg-cyan-600 text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
-                Débitos & Cobrança
+                Débitos
+              </button>
+              <button
+                onClick={() => setActiveTab('estoque')}
+                className={`py-2 px-3 rounded-xl transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                  activeTab === 'estoque' ? 'bg-cyan-600 text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <Snowflake className="w-3.5 h-3.5" />
+                Estoque
+                {stockSummary !== null && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+                      activeTab === 'estoque'
+                        ? 'bg-white/20 text-white'
+                        : stockSummary.currentStock > 10
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : stockSummary.currentStock > 0
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {stockSummary.currentStock}
+                  </span>
+                )}
               </button>
               <button
                 onClick={() => setActiveTab('extrato')}
-                className={`py-2 px-3.5 rounded-xl transition-colors flex items-center gap-1.5 ${
+                className={`py-2 px-3 rounded-xl transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   activeTab === 'extrato' ? 'bg-cyan-600 text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
-                Extrato Geral
+                Extrato
               </button>
               <button
                 onClick={() => setActiveTab('config')}
-                className={`py-2 px-3.5 rounded-xl transition-colors flex items-center gap-1.5 ${
+                className={`py-2 px-3 rounded-xl transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   activeTab === 'config' ? 'bg-cyan-600 text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
                 <SettingsIcon className="w-3.5 h-3.5" />
-                Configurações
+                Config
               </button>
             </div>
 
@@ -380,7 +443,182 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               </div>
             )}
 
-            {/* ABA 2: EXTRATO GERAL */}
+            {/* ABA 2: ESTOQUE (ENCHER A GELADEIRA) */}
+            {activeTab === 'estoque' && (
+              <div className="flex-1 overflow-y-auto space-y-3 pr-1 text-xs">
+                {/* Card de Saldo Atual na Geladeira */}
+                <div
+                  className={`p-4 rounded-2xl border flex items-center justify-between ${
+                    (stockSummary?.currentStock ?? 0) > 10
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : (stockSummary?.currentStock ?? 0) > 0
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wide opacity-80 block">
+                      Na Geladeira Agora
+                    </span>
+                    <span className="text-3xl font-black tracking-tight">
+                      {stockSummary?.currentStock ?? 0}{' '}
+                      <span className="text-sm font-bold">
+                        picolé{(stockSummary?.currentStock ?? 0) === 1 ? '' : 's'}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="text-right text-[11px] space-y-0.5 opacity-85">
+                    <div>
+                      Abastecido: <strong>{stockSummary?.totalAdded ?? 0}</strong>
+                    </div>
+                    <div>
+                      Consumido: <strong>{stockSummary?.totalConsumed ?? 0}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Formulário de Entrada / Ajuste */}
+                <form
+                  onSubmit={handleSaveStock}
+                  className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h5 className="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+                      <PackagePlus className="w-4 h-4 text-cyan-600" />
+                      {stockMode === 'add' ? 'Encher a Geladeira' : 'Corrigir Contagem Atual'}
+                    </h5>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStockMode(stockMode === 'add' ? 'set' : 'add');
+                        setStockQty('');
+                      }}
+                      className="text-[11px] font-semibold text-cyan-700 hover:underline cursor-pointer"
+                    >
+                      {stockMode === 'add' ? 'Definir saldo exato' : 'Voltar para entrada (+)'}
+                    </button>
+                  </div>
+
+                  {stockMode === 'add' && (
+                    <div className="flex gap-1.5">
+                      {[10, 20, 50, 100].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setStockQty(String((parseInt(stockQty || '0', 10) || 0) + preset))
+                          }
+                          className="flex-1 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-cyan-400 hover:bg-cyan-50 text-slate-700 font-bold transition-colors cursor-pointer"
+                        >
+                          +{preset}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">
+                        {stockMode === 'add'
+                          ? 'Quantidade que chegou:'
+                          : 'Quantidade real na geladeira:'}
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        value={stockQty}
+                        onChange={(e) => setStockQty(e.target.value)}
+                        placeholder={stockMode === 'add' ? 'Ex: 50' : 'Ex: 32'}
+                        className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-bold text-sm focus:ring-2 focus:ring-cyan-500 outline-hidden"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">
+                        Observação (opcional):
+                      </label>
+                      <input
+                        type="text"
+                        value={stockNote}
+                        onChange={(e) => setStockNote(e.target.value)}
+                        placeholder="Ex: Caixa Kibon / Atacado"
+                        className="w-full p-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:ring-2 focus:ring-cyan-500 outline-hidden"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={stockSaving || !stockQty}
+                    className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50 transition-all cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {stockSaving
+                      ? 'Salvando...'
+                      : stockMode === 'add'
+                      ? 'Registrar Entrada no Estoque'
+                      : 'Atualizar Saldo da Geladeira'}
+                  </button>
+                </form>
+
+                {/* Histórico de Entradas */}
+                <div>
+                  <h6 className="font-bold text-slate-700 mb-2">Histórico de Abastecimento</h6>
+                  {!stockSummary?.entries || stockSummary.entries.length === 0 ? (
+                    <div className="text-center py-6 text-slate-400 bg-slate-50 rounded-2xl border border-slate-100">
+                      Nenhuma entrada de estoque registrada ainda.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {stockSummary.entries.map((entry) => {
+                        const date = new Date(entry.created_at);
+                        const formatted = date.toLocaleDateString('pt-BR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        });
+                        return (
+                          <div
+                            key={entry.id}
+                            className="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between"
+                          >
+                            <div>
+                              <div className="font-bold text-slate-800">
+                                {entry.note || 'Reposição de estoque'}
+                              </div>
+                              <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                {formatted}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`font-black text-sm px-2 py-0.5 rounded-lg ${
+                                  entry.quantity >= 0
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-rose-100 text-rose-700'
+                                }`}
+                              >
+                                {entry.quantity >= 0 ? `+${entry.quantity}` : entry.quantity}
+                              </span>
+                              <button
+                                onClick={() => handleDeleteStockEntry(entry.id)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                title="Excluir registro"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ABA 3: EXTRATO GERAL */}
             {activeTab === 'extrato' && (
               <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                 {allConsumptions.length === 0 ? (
