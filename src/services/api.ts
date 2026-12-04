@@ -292,7 +292,7 @@ class ApiClient {
       }
     }
 
-    const users = this.getLocalUsers().filter((u) => u.active);
+    const allUsers = this.getLocalUsers();
     const consumptions = this.getLocalConsumptions();
 
     let totalPopsicles = 0;
@@ -300,7 +300,7 @@ class ApiClient {
     let totalPendingAmount = 0;
     let totalPaidAmount = 0;
 
-    const userSummaries: UserSummary[] = users.map((user) => {
+    const allSummaries: UserSummary[] = allUsers.map((user) => {
       const userConsumptions = consumptions.filter((c) => c.user_id === user.id);
       let total_quantity = 0;
       let pending_quantity = 0;
@@ -340,6 +340,8 @@ class ApiClient {
       };
     });
 
+    const userSummaries = allSummaries.filter((s) => s.user.active || s.pending_total > 0);
+
     // Ordenar devedores primeiro
     userSummaries.sort((a, b) => b.pending_total - a.pending_total || a.user.name.localeCompare(b.user.name));
 
@@ -349,7 +351,7 @@ class ApiClient {
         pendingPopsicles,
         totalPendingAmount: Number(totalPendingAmount.toFixed(2)),
         totalPaidAmount: Number(totalPaidAmount.toFixed(2)),
-        activeUsersCount: users.length,
+        activeUsersCount: allUsers.filter((u) => u.active).length,
       },
       users: userSummaries,
     };

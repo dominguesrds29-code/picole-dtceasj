@@ -30,8 +30,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         MAX(c.created_at) as last_consumption
       FROM users u
       LEFT JOIN consumptions c ON c.user_id = u.id
-      WHERE u.active = 1
       GROUP BY u.id, u.name, u.phone, u.pin, u.active
+      HAVING u.active = 1 OR COALESCE(SUM(CASE WHEN c.status = 'pendente' THEN c.total_price ELSE 0 END), 0) > 0
       ORDER BY pending_total DESC, u.name COLLATE NOCASE ASC
     `).all();
 
@@ -57,7 +57,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         pendingPopsicles: Number((metricsRaw as any)?.pending_popsicles || 0),
         totalPendingAmount: Number((metricsRaw as any)?.total_pending_amount || 0),
         totalPaidAmount: Number((metricsRaw as any)?.total_paid_amount || 0),
-        activeUsersCount: userSummaries.length,
+        activeUsersCount: userSummaries.filter((row: any) => row.active === 1).length,
       },
       users: formattedUsers,
     });

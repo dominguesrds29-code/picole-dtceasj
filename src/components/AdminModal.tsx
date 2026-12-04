@@ -661,7 +661,14 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         className="p-3 rounded-2xl border border-slate-100 bg-slate-50 flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="min-w-0">
-                          <h5 className="font-bold text-slate-800 text-sm truncate">{item.user.name}</h5>
+                          <div className="flex items-center gap-1.5">
+                            <h5 className="font-bold text-slate-800 text-sm truncate">{item.user.name}</h5>
+                            {!item.user.active && (
+                              <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-600 shrink-0">
+                                Inativo
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
                             <span>
                               {item.pending_quantity} devido{item.pending_quantity === 1 ? '' : 's'} • {item.total_quantity} total
@@ -692,13 +699,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           >
                             <KeyRound className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            onClick={() => handleDeleteUser(item)}
-                            className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold transition-all shadow-xs cursor-pointer"
-                            title={`Excluir ${item.user.name} da unidade`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {item.user.active && (
+                            <button
+                              onClick={() => handleDeleteUser(item)}
+                              className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold transition-all shadow-xs cursor-pointer"
+                              title={`Excluir ${item.user.name} da unidade`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {item.pending_total > 0 && (
                             <>
                               <button
