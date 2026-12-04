@@ -158,12 +158,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
   };
 
-  const handleCopyBilling = (userSummary: UserSummary) => {
-    navigator.clipboard.writeText(buildBillingMessage(userSummary));
-    setCopiedBillingId(userSummary.user.id);
-    setTimeout(() => setCopiedBillingId(null), 2000);
-  };
-
   const handleCopyGroupClosing = () => {
     const debtors = userSummaries.filter((u) => u.pending_total > 0);
     if (debtors.length === 0) return;
@@ -710,17 +704,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           )}
                           {item.pending_total > 0 && (
                             <>
-                              <button
-                                onClick={() => handleCopyBilling(item)}
-                                className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold flex items-center gap-1 transition-all shadow-xs cursor-pointer"
-                                title="Copiar texto de cobrança individual"
-                              >
-                                {copiedBillingId === item.user.id ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                              </button>
                               <button
                                 onClick={() => generateWhatsAppLink(item)}
                                 className="p-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold flex items-center gap-1 transition-all shadow-xs cursor-pointer"
