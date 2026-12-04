@@ -8,10 +8,10 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "pages:dev": "npm run build && wrangler pages dev dist --d1 DB=picoles-db",
-    "db:migrate:local": "wrangler d1 execute picoles-db --local --file=./schema.sql",
-    "db:migrate:prod": "wrangler d1 execute picoles-db --remote --file=./schema.sql",
-    "deploy": "npm run build && wrangler pages deploy dist --project-name=picole-dtceasj"
+    "pages:dev": "npm run build && npx wrangler pages dev dist --d1 DB=picoles-db",
+    "db:migrate:local": "npx wrangler d1 execute picoles-db --local --file=./schema.sql",
+    "db:migrate:prod": "npx wrangler d1 execute picoles-db --remote --file=./schema.sql",
+    "deploy": "npm run build && npx wrangler pages deploy dist --project-name=picole-dtceasj"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",
