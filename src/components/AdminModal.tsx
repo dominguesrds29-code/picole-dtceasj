@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { Settings, UserSummary, MetricsSummary, Consumption, StockSummary } from '../types';
 import { api } from '../services/api';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, formatPhone } from '../utils/format';
 import {
   X,
   Lock,
@@ -19,6 +19,8 @@ import {
   PackagePlus,
   Snowflake,
   Plus,
+  BarChart3,
+  Copy,
 } from 'lucide-react';
 
 interface AdminModalProps {
@@ -39,7 +41,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
-  const [activeTab, setActiveTab] = useState<'debitos' | 'estoque' | 'extrato' | 'config'>('debitos');
+  const [activeTab, setActiveTab] = useState<'debitos' | 'estoque' | 'extrato' | 'relatorios' | 'config'>('debitos');
 
   const [_loading, setLoading] = useState(false);
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
@@ -61,6 +63,10 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [extratoPeriod, setExtratoPeriod] = useState<'all' | 'today' | '7d' | '30d' | 'custom'>('all');
   const [extratoStartDate, setExtratoStartDate] = useState('');
   const [extratoEndDate, setExtratoEndDate] = useState('');
+
+  // Relatórios e Cobrança
+  const [reportPeriod, setReportPeriod] = useState<'all' | 'month' | '30d' | '7d' | 'today'>('month');
+  const [copiedBillingId, setCopiedBillingId] = useState<number | 'group' | null>(null);
 
   // Settings form
   const [formData, setFormData] = useState<Settings>(settings);
@@ -116,25 +122,64 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     onRefreshData();
   };
 
-  const generateWhatsAppLink = (userSummary: UserSummary) => {
+  const buildBillingMessage = (userSummary: UserSummary) => {
+    return (
+      `Olá ${userSummary.user.name}! Tudo bem?\n\n` +
+      `Passando para o fechamento do *Picolé da Hora* 🍦:\n` +
+      `Você consumiu *${userSummary.pending_quantity} picolé(s)*, totalizando *${formatCurrency(userSummary.pending_total)}*.\n\n` +
+      `Segue a chave Pix para acertar:\n🔑 *${settings.pix_key}*\n(${settings.pix_name})\n\nMuito obrigado!`
+    );
+  };
+
+  const generateWhatsAppLink = async (userSummary: UserSummary) => {
     let phone = (userSummary.user.phone || '').replace(/\D/g, '');
     if (!phone) {
       const prompted = window.prompt(
-        `Digite o WhatsApp de ${userSummary.user.name} com DDD (ex: 11999998888):`
+        `Digite o WhatsApp de ${userSummary.user.name} com DDD (ex: 12991535687):`
       );
       if (!prompted) return;
       phone = prompted.replace(/\D/g, '');
+      if (phone) {
+        try {
+          await api.updateUser(userSummary.user.id, { phone: formatPhone(phone) });
+          await loadAdminData();
+        } catch (err: any) {
+          alert(err.message || 'Não foi possível salvar este telefone.');
+          return;
+        }
+      }
     }
 
     if (phone.length <= 11) {
       phone = `55${phone}`;
     }
 
-    const text = encodeURIComponent(
-      `Olá ${userSummary.user.name}! Tudo bem?\n\nPassando para o fechamento do *Picolé da Hora* 🍦:\nVocê consumiu *${userSummary.pending_quantity} picolé(s)*, totalizando *${formatCurrency(userSummary.pending_total)}*.\n\nSegue a chave Pix para acertar:\n🔑 *${settings.pix_key}*\n(${settings.pix_name})\n\nMuito obrigado!`
-    );
-
+    const text = encodeURIComponent(buildBillingMessage(userSummary));
     window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+  };
+
+  const handleCopyBilling = (userSummary: UserSummary) => {
+    navigator.clipboard.writeText(buildBillingMessage(userSummary));
+    setCopiedBillingId(userSummary.user.id);
+    setTimeout(() => setCopiedBillingId(null), 2000);
+  };
+
+  const handleCopyGroupClosing = () => {
+    const debtors = userSummaries.filter((u) => u.pending_total > 0);
+    if (debtors.length === 0) return;
+    const totalPending = debtors.reduce((sum, u) => sum + u.pending_total, 0);
+    const lines = debtors.map(
+      (u) => `• ${u.user.name}: ${u.pending_quantity} picolé(s) = *${formatCurrency(u.pending_total)}*`
+    );
+    const msg =
+      `🍦 *Fechamento Picolé da Hora*\n\n` +
+      lines.join('\n') +
+      `\n\n💰 *Total pendente:* ${formatCurrency(totalPending)}\n` +
+      `🔑 *Pix:* ${settings.pix_key} (${settings.pix_name})\n\n` +
+      `Quem acertar, favor avisar para darmos baixa!`;
+    navigator.clipboard.writeText(msg);
+    setCopiedBillingId('group');
+    setTimeout(() => setCopiedBillingId(null), 2500);
   };
 
   const handleDeleteUser = async (userSummary: UserSummary) => {
@@ -286,6 +331,94 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     extratoStatus !== 'all' ||
     extratoPeriod !== 'all';
 
+  const reportData = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+    const filtered = allConsumptions.filter((c) => {
+      if (reportPeriod === 'all') return true;
+      const t = new Date(c.created_at).getTime();
+      if (reportPeriod === 'today') return t >= startOfToday;
+      if (reportPeriod === '7d') return t >= startOfToday - 6 * 86400000;
+      if (reportPeriod === '30d') return t >= startOfToday - 29 * 86400000;
+      if (reportPeriod === 'month') return t >= startOfMonth;
+      return true;
+    });
+
+    const hourMap = new Map<number, number>();
+    const weekdayCounts = [0, 0, 0, 0, 0, 0, 0]; // 0=Dom .. 6=Sáb
+    const userMap = new Map<
+      number,
+      { name: string; qty: number; amount: number; pixQty: number; fiadoQty: number }
+    >();
+
+    let totalQty = 0;
+    let totalAmount = 0;
+
+    filtered.forEach((c) => {
+      const d = new Date(c.created_at);
+      const hour = d.getHours();
+      const weekday = d.getDay();
+
+      totalQty += c.quantity;
+      totalAmount += c.total_price;
+
+      hourMap.set(hour, (hourMap.get(hour) || 0) + c.quantity);
+      weekdayCounts[weekday] += c.quantity;
+
+      const prev = userMap.get(c.user_id) || {
+        name: c.user_name || 'Desconhecido',
+        qty: 0,
+        amount: 0,
+        pixQty: 0,
+        fiadoQty: 0,
+      };
+      prev.qty += c.quantity;
+      prev.amount += c.total_price;
+      if (c.payment_method === 'pix_imediato') prev.pixQty += c.quantity;
+      else prev.fiadoQty += c.quantity;
+      userMap.set(c.user_id, prev);
+    });
+
+    const hourBars = Array.from(hourMap.entries())
+      .map(([hour, qty]) => ({
+        hour,
+        label: `${String(hour).padStart(2, '0')}h–${String((hour + 1) % 24).padStart(2, '0')}h`,
+        qty,
+      }))
+      .sort((a, b) => a.hour - b.hour);
+
+    const maxHourQty = Math.max(1, ...hourBars.map((h) => h.qty));
+    const peakHour = hourBars.reduce(
+      (best, cur) => (!best || cur.qty > best.qty ? cur : best),
+      null as { hour: number; label: string; qty: number } | null
+    );
+
+    const weekdayLabels = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const weekdayBars = [1, 2, 3, 4, 5, 6, 0].map((idx) => ({
+      day: weekdayLabels[idx],
+      qty: weekdayCounts[idx],
+    }));
+    const maxWeekdayQty = Math.max(1, ...weekdayBars.map((w) => w.qty));
+
+    const topUsers = Array.from(userMap.entries())
+      .map(([id, info]) => ({ id, ...info }))
+      .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
+
+    return {
+      totalQty,
+      totalAmount,
+      transactionsCount: filtered.length,
+      hourBars,
+      maxHourQty,
+      peakHour,
+      weekdayBars,
+      maxWeekdayQty,
+      topUsers,
+    };
+  }, [allConsumptions, reportPeriod]);
+
   if (!isOpen) return null;
 
   return (
@@ -395,6 +528,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 Extrato
               </button>
               <button
+                onClick={() => setActiveTab('relatorios')}
+                className={`py-2 px-3 rounded-xl transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                  activeTab === 'relatorios' ? 'bg-cyan-600 text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Relatórios
+              </button>
+              <button
                 onClick={() => setActiveTab('config')}
                 className={`py-2 px-3 rounded-xl transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   activeTab === 'config' ? 'bg-cyan-600 text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -463,7 +605,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     </select>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {[
                       { id: 'debtors', label: 'Com débitos' },
                       { id: 'paid', label: 'Quitados' },
@@ -482,7 +624,25 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         {opt.label}
                       </button>
                     ))}
-                    <span className="ml-auto text-[11px] text-slate-400 font-medium">
+                    {(metrics?.totalPendingAmount || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleCopyGroupClosing}
+                        className="ml-auto px-2.5 py-1 rounded-lg font-semibold bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 flex items-center gap-1 cursor-pointer"
+                        title="Copiar lista de todos os devedores para colar no grupo do WhatsApp"
+                      >
+                        {copiedBillingId === 'group' ? (
+                          <>
+                            <Check className="w-3 h-3" /> Copiado!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" /> Fechamento Grupo
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <span className={`${(metrics?.totalPendingAmount || 0) > 0 ? '' : 'ml-auto'} text-[11px] text-slate-400 font-medium`}>
                       {filteredUserSummaries.length} pessoa{filteredUserSummaries.length === 1 ? '' : 's'}
                     </span>
                   </div>
@@ -542,8 +702,19 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           {item.pending_total > 0 && (
                             <>
                               <button
+                                onClick={() => handleCopyBilling(item)}
+                                className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold flex items-center gap-1 transition-all shadow-xs cursor-pointer"
+                                title="Copiar texto de cobrança individual"
+                              >
+                                {copiedBillingId === item.user.id ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <button
                                 onClick={() => generateWhatsAppLink(item)}
-                                className="p-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold flex items-center gap-1 transition-all shadow-xs"
+                                className="p-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold flex items-center gap-1 transition-all shadow-xs cursor-pointer"
                                 title="Enviar mensagem de cobrança no WhatsApp"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
@@ -551,7 +722,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                               </button>
                               <button
                                 onClick={() => handleSettleUser(item)}
-                                className="p-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold flex items-center gap-1 transition-all shadow-xs"
+                                className="p-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold flex items-center gap-1 transition-all shadow-xs cursor-pointer"
                                 title="Dar baixa em todos os débitos desta pessoa"
                               >
                                 <Check className="w-3.5 h-3.5" />
@@ -903,7 +1074,167 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               </div>
             )}
 
-            {/* ABA 3: CONFIGURAÇÕES */}
+            {/* ABA 4: RELATÓRIOS (HORÁRIOS E RANKING) */}
+            {activeTab === 'relatorios' && (
+              <div className="flex-1 overflow-y-auto space-y-3.5 pr-1 text-xs">
+                {/* Filtro de Período */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: 'month', label: 'Este mês' },
+                    { id: '30d', label: '30 dias' },
+                    { id: '7d', label: '7 dias' },
+                    { id: 'today', label: 'Hoje' },
+                    { id: 'all', label: 'Tudo' },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setReportPeriod(p.id as any)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                        reportPeriod === p.id
+                          ? 'bg-cyan-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Cards de Resumo do Período */}
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="p-3 rounded-2xl bg-cyan-50 border border-cyan-100">
+                    <span className="text-[10px] font-semibold text-cyan-700 block">Consumo no Período</span>
+                    <span className="text-lg font-black text-cyan-900">{reportData.totalQty}</span>
+                    <span className="text-[10px] text-cyan-600 block">picolés</span>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-100">
+                    <span className="text-[10px] font-semibold text-emerald-700 block">Movimentado</span>
+                    <span className="text-base sm:text-lg font-black text-emerald-900">
+                      {formatCurrency(reportData.totalAmount)}
+                    </span>
+                    <span className="text-[10px] text-emerald-600 block">
+                      {reportData.transactionsCount} registro{reportData.transactionsCount === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-100">
+                    <span className="text-[10px] font-semibold text-amber-700 block">Horário de Pico</span>
+                    <span className="text-base sm:text-lg font-black text-amber-900">
+                      {reportData.peakHour ? reportData.peakHour.label : '--'}
+                    </span>
+                    <span className="text-[10px] text-amber-600 block">
+                      {reportData.peakHour ? `${reportData.peakHour.qty} picolés` : 'Sem dados'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Horários de Maior Consumo */}
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-2">
+                  <h6 className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-cyan-600" />
+                    Horários de Maior Consumo
+                  </h6>
+                  {reportData.hourBars.length === 0 ? (
+                    <p className="text-slate-400 text-center py-3">Sem consumos neste período.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {reportData.hourBars.map((h) => {
+                        const pct = Math.round((h.qty / reportData.maxHourQty) * 100);
+                        const isPeak = reportData.peakHour?.hour === h.hour;
+                        return (
+                          <div key={h.hour} className="flex items-center gap-2">
+                            <span className="w-16 font-mono text-[11px] font-semibold text-slate-600 shrink-0">
+                              {h.label}
+                            </span>
+                            <div className="flex-1 h-4 bg-white rounded-full border border-slate-200/70 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  isPeak ? 'bg-amber-500' : 'bg-cyan-500'
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <span className="w-8 text-right font-bold text-slate-700 shrink-0">
+                              {h.qty}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Dias da Semana */}
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-2">
+                  <h6 className="font-bold text-slate-800">Consumo por Dia da Semana</h6>
+                  <div className="grid grid-cols-7 gap-1.5 items-end pt-1">
+                    {reportData.weekdayBars.map((w) => {
+                      const heightPct = Math.max(8, Math.round((w.qty / reportData.maxWeekdayQty) * 100));
+                      return (
+                        <div key={w.day} className="flex flex-col items-center gap-1">
+                          <span className="text-[10px] font-bold text-slate-700">{w.qty}</span>
+                          <div className="w-full h-16 bg-white rounded-lg border border-slate-200/70 flex items-end p-0.5">
+                            <div
+                              className="w-full bg-cyan-500 rounded-md transition-all"
+                              style={{ height: `${w.qty === 0 ? 4 : heightPct}%`, opacity: w.qty === 0 ? 0.25 : 1 }}
+                            />
+                          </div>
+                          <span className="text-[10px] font-semibold text-slate-500">{w.day}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Ranking por Pessoa */}
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-2">
+                  <h6 className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-cyan-600" />
+                    Consumo por Pessoa (Ranking)
+                  </h6>
+                  {reportData.topUsers.length === 0 ? (
+                    <p className="text-slate-400 text-center py-3">Nenhum consumo neste período.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {reportData.topUsers.map((u, idx) => (
+                        <div
+                          key={u.id}
+                          className="p-2.5 rounded-xl bg-white border border-slate-100 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-6 h-6 rounded-lg font-black text-[11px] flex items-center justify-center shrink-0 ${
+                                idx === 0
+                                  ? 'bg-amber-100 text-amber-700'
+                                  : idx === 1
+                                  ? 'bg-slate-200 text-slate-700'
+                                  : idx === 2
+                                  ? 'bg-orange-100 text-orange-700'
+                                  : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {idx + 1}º
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-800 truncate">{u.name}</div>
+                              <div className="text-[10px] text-slate-400">
+                                Pix: {u.pixQty} • Conta: {u.fiadoQty}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-black text-slate-800">{u.qty} picolés</div>
+                            <div className="text-[10px] text-slate-500">{formatCurrency(u.amount)}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ABA 5: CONFIGURAÇÕES */}
             {activeTab === 'config' && (
               <form onSubmit={handleSaveSettings} className="flex-1 overflow-y-auto space-y-3 pr-1 text-xs">
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-3">

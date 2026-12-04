@@ -117,20 +117,31 @@ class ApiClient {
   async createUser(name: string, phone?: string, pin?: string): Promise<User> {
     const hasServer = await this.detectApi();
     if (hasServer) {
-      try {
-        const res = await fetch('/api/users', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, phone, pin }),
-        });
-        if (res.ok) return await res.json();
-      } catch (e) {
-        console.warn('API /api/users POST failed, using local fallback', e);
-      }
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, phone, pin }),
+      });
+      if (res.ok) return await res.json();
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || 'Erro ao cadastrar colaborador.');
     }
 
     const users = this.getLocalUsers();
     const existing = users.find((u) => u.name.toLowerCase() === name.trim().toLowerCase());
+    const phoneDigits = (phone || '').replace(/\D/g, '');
+    if (phoneDigits) {
+      const phoneOwner = users.find(
+        (u) =>
+          u.active &&
+          u.id !== existing?.id &&
+          (u.phone || '').replace(/\D/g, '') === phoneDigits
+      );
+      if (phoneOwner) {
+        throw new Error(`Este telefone já está cadastrado para ${phoneOwner.name}.`);
+      }
+    }
+
     if (existing) {
       existing.active = true;
       if (phone) existing.phone = phone;
@@ -155,19 +166,27 @@ class ApiClient {
   async updateUser(userId: number, data: { pin?: string; phone?: string }): Promise<void> {
     const hasServer = await this.detectApi();
     if (hasServer) {
-      try {
-        const res = await fetch('/api/users', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: userId, ...data }),
-        });
-        if (res.ok) return;
-      } catch (e) {
-        console.warn('API /api/users PATCH failed, using local fallback', e);
-      }
+      const res = await fetch('/api/users', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: userId, ...data }),
+      });
+      if (res.ok) return;
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || 'Erro ao atualizar colaborador.');
     }
 
     const users = this.getLocalUsers();
+    const phoneDigits = (data.phone || '').replace(/\D/g, '');
+    if (phoneDigits) {
+      const phoneOwner = users.find(
+        (u) => u.active && u.id !== userId && (u.phone || '').replace(/\D/g, '') === phoneDigits
+      );
+      if (phoneOwner) {
+        throw new Error(`Este telefone já está cadastrado para ${phoneOwner.name}.`);
+      }
+    }
+
     const user = users.find((u) => u.id === userId);
     if (user) {
       if (data.pin !== undefined) user.pin = data.pin;

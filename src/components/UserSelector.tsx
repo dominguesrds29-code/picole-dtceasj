@@ -26,6 +26,7 @@ export const UserSelector: React.FC<UserSelectorProps> = ({
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newPin, setNewPin] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -47,6 +48,7 @@ export const UserSelector: React.FC<UserSelectorProps> = ({
   const handleAddNew = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
+    setFormError(null);
     setLoading(true);
     try {
       const created = await onAddUser(newName.trim(), newPhone.trim(), newPin.trim());
@@ -56,6 +58,8 @@ export const UserSelector: React.FC<UserSelectorProps> = ({
       setNewName('');
       setNewPhone('');
       setNewPin('');
+    } catch (err: any) {
+      setFormError(err.message || 'Erro ao salvar cadastro.');
     } finally {
       setLoading(false);
     }
@@ -231,12 +235,21 @@ export const UserSelector: React.FC<UserSelectorProps> = ({
             <input
               type="tel"
               value={newPhone}
-              onChange={(e) => setNewPhone(formatPhone(e.target.value))}
+              onChange={(e) => {
+                setFormError(null);
+                setNewPhone(formatPhone(e.target.value));
+              }}
               placeholder="(12) 99153-5687"
               maxLength={15}
               className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-cyan-500 outline-hidden font-mono"
             />
           </div>
+
+          {formError && (
+            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              ⚠️ {formError}
+            </div>
+          )}
 
           <div>
             <label className="text-xs font-semibold text-slate-600 block mb-1 flex items-center gap-1">

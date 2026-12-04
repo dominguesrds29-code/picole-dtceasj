@@ -13,6 +13,21 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   }
 };
 
+function normalizePhone(phone?: string | null): string {
+  return (phone || '').replace(/\D/g, '');
+}
+
+async function findPhoneOwner(db: D1Database, phoneDigits: string, excludeUserId?: number) {
+  if (!phoneDigits) return null;
+  const { results } = await db.prepare(
+    'SELECT id, name, phone FROM users WHERE active = 1 AND phone IS NOT NULL AND phone != ""'
+  ).all();
+
+  return (results as any[]).find(
+    (u) => u.id !== excludeUserId && normalizePhone(u.phone) === phoneDigits
+  ) || null;
+}
+
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
     const data = await context.request.json<{ name: string; phone?: string; pin?: string }>();
@@ -22,12 +37,24 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     const name = data.name.trim();
     const phone = data.phone ? data.phone.trim() : null;
+    const phoneDigits = normalizePhone(phone);
     const pin = data.pin ? data.pin.trim() : null;
 
-    // Verificar se já existe
+    // Verificar se já existe usuário com o mesmo nome
     const existing = await context.env.DB.prepare(
       'SELECT id, name, phone, pin, active FROM users WHERE LOWER(name) = LOWER(?)'
     ).bind(name).first();
+
+    // Impedir telefones duplicados entre colaboradores ativos
+    if (phoneDigits) {
+      const owner = await findPhoneOwner(context.env.DB, phoneDigits, (existing as any)?.id);
+      if (owner) {
+        return Response.json(
+          { error: `Este telefone já está cadastrado para ${owner.name}.` },
+          { status: 409 }
+        );
+      }
+    }
 
     if (existing) {
       if ((existing as any).active === 0 || pin) {
@@ -67,9 +94,20 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       return Response.json({ error: 'id é obrigatório' }, { status: 400 });
     }
 
+    const phoneDigits = normalizePhone(data.phone);
+    if (phoneDigits) {
+      const owner = await findPhoneOwner(context.env.DB, phoneDigits, data.id);
+      if (owner) {
+        return Response.json(
+          { error: `Este telefone já está cadastrado para ${owner.name}.` },
+          { status: 409 }
+        );
+      }
+    }
+
     await context.env.DB.prepare(
       'UPDATE users SET pin = COALESCE(?, pin), phone = COALESCE(?, phone) WHERE id = ?'
-    ).bind(data.pin || null, data.phone || null, data.id).run();
+    ).bind(data.pin || null, data.phone ? data.phone.trim() : null, data.id).run();
 
     return Response.json({ success: true });
   } catch (err: any) {
