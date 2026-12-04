@@ -21,6 +21,8 @@ import {
   Plus,
   BarChart3,
   Copy,
+  Phone,
+  UserCog,
 } from 'lucide-react';
 
 interface AdminModalProps {
@@ -41,7 +43,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
-  const [activeTab, setActiveTab] = useState<'debitos' | 'estoque' | 'extrato' | 'relatorios' | 'config'>('debitos');
+  const [activeTab, setActiveTab] = useState<'debitos' | 'usuarios' | 'estoque' | 'extrato' | 'relatorios' | 'config'>('debitos');
+  const [usersSearch, setUsersSearch] = useState('');
 
   const [_loading, setLoading] = useState(false);
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
@@ -204,6 +207,23 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     alert(`PIN de ${userSummary.user.name} atualizado com sucesso!`);
     loadAdminData();
     onRefreshData();
+  };
+
+  const handleEditPhone = async (userSummary: UserSummary) => {
+    const input = window.prompt(
+      `Editar WhatsApp de ${userSummary.user.name} (com DDD):`,
+      userSummary.user.phone || ''
+    );
+    if (input === null) return;
+    const digits = input.replace(/\D/g, '');
+    const formatted = digits ? formatPhone(digits) : '';
+    try {
+      await api.updateUser(userSummary.user.id, { phone: formatted });
+      await loadAdminData();
+      onRefreshData();
+    } catch (err: any) {
+      alert(err.message || 'Erro ao atualizar telefone.');
+    }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -489,6 +509,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 Débitos
               </button>
               <button
+                onClick={() => setActiveTab('usuarios')}
+                className={`py-2 px-3 rounded-xl transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                  activeTab === 'usuarios' ? 'bg-cyan-600 text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <UserCog className="w-3.5 h-3.5" />
+                Usuários
+              </button>
+              <button
                 onClick={() => setActiveTab('estoque')}
                 className={`py-2 px-3 rounded-xl transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   activeTab === 'estoque' ? 'bg-cyan-600 text-white font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -686,22 +715,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           >
                             <FileSpreadsheet className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            onClick={() => handleResetPin(item)}
-                            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold transition-all shadow-xs cursor-pointer"
-                            title={`Redefinir PIN de ${item.user.name}`}
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                          </button>
-                          {item.user.active && (
-                            <button
-                              onClick={() => handleDeleteUser(item)}
-                              className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold transition-all shadow-xs cursor-pointer"
-                              title={`Excluir ${item.user.name} da unidade`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                           {item.pending_total > 0 && (
                             <>
                               <button
@@ -731,6 +744,101 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       </div>
                     ))
                   )}
+                </div>
+              </div>
+            )}
+
+            {/* ABA USUÁRIOS CADASTRADOS */}
+            {activeTab === 'usuarios' && (
+              <div className="flex-1 flex flex-col min-h-0">
+                <div className="flex items-center gap-2 mb-2.5 text-xs">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Buscar por nome ou telefone..."
+                      value={usersSearch}
+                      onChange={(e) => setUsersSearch(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-1 focus:ring-cyan-500 outline-hidden"
+                    />
+                  </div>
+                  <span className="text-[11px] text-slate-400 font-medium shrink-0">
+                    {userSummaries.filter((u) => u.user.active).length} ativos
+                  </span>
+                </div>
+
+                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                  {userSummaries
+                    .filter((s) => {
+                      if (!usersSearch.trim()) return true;
+                      const term = usersSearch.toLowerCase();
+                      return (
+                        s.user.name.toLowerCase().includes(term) ||
+                        (s.user.phone || '').toLowerCase().includes(term)
+                      );
+                    })
+                    .sort((a, b) => a.user.name.localeCompare(b.user.name))
+                    .map((item) => (
+                      <div
+                        key={item.user.id}
+                        className="p-3 rounded-2xl border border-slate-100 bg-slate-50 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <h5 className="font-bold text-slate-800 text-sm truncate">{item.user.name}</h5>
+                            {!item.user.active && (
+                              <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-600 shrink-0">
+                                Inativo
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                            <span className="font-mono">
+                              {item.user.phone ? item.user.phone : 'Sem telefone'}
+                            </span>
+                            <span>•</span>
+                            <span className={item.user.pin ? 'text-emerald-600 font-semibold' : 'text-amber-600 font-semibold'}>
+                              {item.user.pin ? 'PIN ativo' : 'Sem PIN'}
+                            </span>
+                            {item.pending_total > 0 && (
+                              <>
+                                <span>•</span>
+                                <span className="font-bold text-amber-700">
+                                  Deve {formatCurrency(item.pending_total)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => handleEditPhone(item)}
+                            className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 font-bold transition-all shadow-xs cursor-pointer"
+                            title={`Editar telefone de ${item.user.name}`}
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleResetPin(item)}
+                            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center gap-1 transition-all shadow-xs cursor-pointer"
+                            title={`Redefinir PIN de ${item.user.name}`}
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">PIN</span>
+                          </button>
+                          {item.user.active && (
+                            <button
+                              onClick={() => handleDeleteUser(item)}
+                              className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold transition-all shadow-xs cursor-pointer"
+                              title={`Excluir ${item.user.name} da unidade`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                 </div>
               </div>
             )}
