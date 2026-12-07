@@ -472,6 +472,24 @@ class ApiClient {
     const entries = this.getLocalStockEntries().filter((e) => e.id !== id);
     this.saveLocalStockEntries(entries);
   }
+
+  async resetDatabase(adminPin: string): Promise<void> {
+    const hasServer = await this.detectApi();
+    if (hasServer) {
+      const res = await fetch('/api/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ admin_pin: adminPin }),
+      });
+      if (res.ok) return;
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || 'Erro ao limpar a base de dados.');
+    }
+
+    localStorage.setItem(STORAGE_USERS, JSON.stringify([]));
+    localStorage.setItem(STORAGE_CONSUMPTIONS, JSON.stringify([]));
+    localStorage.setItem(STORAGE_STOCK, JSON.stringify([]));
+  }
 }
 
 export const api = new ApiClient();

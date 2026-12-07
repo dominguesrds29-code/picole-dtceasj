@@ -74,6 +74,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   // Settings form
   const [formData, setFormData] = useState<Settings>(settings);
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [resettingDb, setResettingDb] = useState(false);
 
   // Load summary and consumptions when modal opens or updates
   const loadAdminData = async () => {
@@ -123,6 +124,33 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     await api.settleUserDebts(userSummary.user.id);
     await loadAdminData();
     onRefreshData();
+  };
+
+  const handleResetDatabase = async () => {
+    const confirmed = window.confirm(
+      'ATENÇÃO: Isso vai apagar TODOS os usuários, consumos e registros de estoque da base de dados.\n\nAs configurações (preço, chave Pix e PIN do admin) serão mantidas.\n\nDeseja continuar?'
+    );
+    if (!confirmed) return;
+
+    const typed = window.prompt('Para confirmar a limpeza da base de dados, digite LIMPAR:');
+    if (typed?.trim().toUpperCase() !== 'LIMPAR') {
+      if (typed !== null) {
+        alert('Confirmação incorreta. A base de dados não foi alterada.');
+      }
+      return;
+    }
+
+    setResettingDb(true);
+    try {
+      await api.resetDatabase(settings.admin_pin);
+      await loadAdminData();
+      onRefreshData();
+      alert('Base de dados limpa com sucesso! Pronto para começar com os usuários reais.');
+    } catch (err: any) {
+      alert(err.message || 'Não foi possível limpar a base de dados.');
+    } finally {
+      setResettingDb(false);
+    }
   };
 
   const buildBillingMessage = (userSummary: UserSummary) => {
@@ -567,6 +595,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               >
                 <SettingsIcon className="w-3.5 h-3.5" />
                 Config
+              </button>
+              <button
+                type="button"
+                onClick={handleResetDatabase}
+                disabled={resettingDb}
+                title="Limpar base de dados (apaga usuários, consumos e estoque)"
+                className="ml-auto py-1.5 px-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50/70 transition-colors flex items-center gap-1 shrink-0 cursor-pointer text-[11px] font-medium disabled:opacity-50"
+              >
+                <Trash2 className="w-3 h-3" />
+                {resettingDb ? 'Limpando...' : 'Limpar Base'}
               </button>
             </div>
 
