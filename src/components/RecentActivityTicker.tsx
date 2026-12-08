@@ -7,8 +7,9 @@ interface RecentActivityTickerProps {
 }
 
 function formatShortTime(dateStr: string): string {
-  const normalized = dateStr.includes('T') ? dateStr : dateStr.replace(' ', 'T');
-  const date = new Date(normalized);
+  const base = dateStr.includes('T') ? dateStr : dateStr.replace(' ', 'T');
+  const hasTimezone = /[zZ]|[+-]\d{2}:?\d{2}$/.test(base);
+  const date = new Date(hasTimezone ? base : `${base}Z`);
   if (Number.isNaN(date.getTime())) return '';
 
   const diffMs = Date.now() - date.getTime();
