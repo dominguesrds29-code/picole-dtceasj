@@ -262,11 +262,15 @@ class ApiClient {
     return newConsumption;
   }
 
-  async getConsumptions(userId?: number): Promise<Consumption[]> {
+  async getConsumptions(userId?: number, limit?: number): Promise<Consumption[]> {
     const hasServer = await this.detectApi();
     if (hasServer) {
       try {
-        const url = userId ? `/api/consumptions?userId=${userId}` : '/api/consumptions';
+        const params = new URLSearchParams();
+        if (userId) params.set('userId', String(userId));
+        if (limit) params.set('limit', String(limit));
+        const query = params.toString();
+        const url = query ? `/api/consumptions?${query}` : '/api/consumptions';
         const res = await fetch(url);
         if (res.ok) return await res.json();
       } catch (e) {
@@ -275,10 +279,8 @@ class ApiClient {
     }
 
     const consumptions = this.getLocalConsumptions();
-    if (userId) {
-      return consumptions.filter((c) => c.user_id === userId);
-    }
-    return consumptions;
+    const filtered = userId ? consumptions.filter((c) => c.user_id === userId) : consumptions;
+    return limit ? filtered.slice(0, limit) : filtered;
   }
 
   async getSummary(): Promise<{ metrics: MetricsSummary; users: UserSummary[] }> {

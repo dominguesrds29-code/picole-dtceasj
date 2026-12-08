@@ -8,6 +8,7 @@ import { PixModal } from './components/PixModal';
 import { MyHistoryModal } from './components/MyHistoryModal';
 import { AdminModal } from './components/AdminModal';
 import { PinModal } from './components/PinModal';
+import { RecentActivityTicker } from './components/RecentActivityTicker';
 import {
   Lock,
   Plus,
@@ -39,6 +40,8 @@ export function App() {
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [userConsumptions, setUserConsumptions] = useState<Consumption[]>([]);
+  const [recentConsumptions, setRecentConsumptions] = useState<Consumption[]>([]);
+  const [isLoadingRecent, setIsLoadingRecent] = useState(true);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
 
@@ -71,12 +74,24 @@ export function App() {
 
   const userSelectorRef = useRef<HTMLDivElement>(null);
 
+  const loadRecentConsumptions = async () => {
+    try {
+      const recent = await api.getConsumptions(undefined, 10);
+      setRecentConsumptions(recent);
+    } catch (e) {
+      console.error('Erro ao carregar consumos recentes:', e);
+    } finally {
+      setIsLoadingRecent(false);
+    }
+  };
+
   // Carregar dados iniciais
   const loadInitialData = async () => {
     try {
       const [fetchedUsers, fetchedSettings] = await Promise.all([
         api.getUsers(),
         api.getSettings(),
+        loadRecentConsumptions(),
       ]);
       setUsers(fetchedUsers);
       setSettings(fetchedSettings);
@@ -189,8 +204,11 @@ export function App() {
       setFeedbackMessage(`Anotado na conta de ${selectedUser.name}! Bom picolé! 🍦😋`);
       setQuantity(1);
 
-      // Atualiza histórico
-      const updated = await api.getConsumptions(selectedUser.id);
+      // Atualiza histórico e letreiro
+      const [updated] = await Promise.all([
+        api.getConsumptions(selectedUser.id),
+        loadRecentConsumptions(),
+      ]);
       setUserConsumptions(updated);
 
       setTimeout(() => setFeedbackMessage(null), 4000);
@@ -238,7 +256,10 @@ export function App() {
       setFeedbackMessage(`Pix registrado com sucesso! Obrigado, ${selectedUser.name}! ✨🍦`);
       setQuantity(1);
 
-      const updated = await api.getConsumptions(selectedUser.id);
+      const [updated] = await Promise.all([
+        api.getConsumptions(selectedUser.id),
+        loadRecentConsumptions(),
+      ]);
       setUserConsumptions(updated);
 
       setTimeout(() => setFeedbackMessage(null), 4000);
@@ -427,7 +448,11 @@ export function App() {
       </main>
 
       {/* RODAPÉ */}
-      <footer className="text-center py-2">
+      <footer className="pt-3 pb-2">
+        <RecentActivityTicker
+          consumptions={recentConsumptions}
+          isLoading={isLoadingRecent}
+        />
       </footer>
 
       {/* GUIA DE INSTALAÇÃO NO CELULAR */}
@@ -508,6 +533,7 @@ export function App() {
         settings={settings}
         onUpdateSettings={setSettings}
         onRefreshData={() => {
+          loadRecentConsumptions();
           if (selectedUser) {
             api.getConsumptions(selectedUser.id).then(setUserConsumptions);
           }
